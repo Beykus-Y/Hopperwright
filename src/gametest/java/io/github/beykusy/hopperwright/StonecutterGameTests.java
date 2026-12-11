@@ -1,5 +1,7 @@
 package io.github.beykusy.hopperwright;
 
+import java.util.List;
+
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -165,6 +167,41 @@ public final class StonecutterGameTests {
             "first empty-hand interaction receives the two crafted slabs");
         test.assertTrue(second.getInventory().countItem(Items.STONE_SLAB) == 0 && machine.getItem(1).isEmpty(),
             "a second player interacting within the same tick cannot duplicate output");
+        test.succeed();
+    }
+
+    @GameTest
+    public void recoveryNeverVoidsFullOrPartialInventoryRemainders(GameTestHelper test) {
+        AutomaticStonecutterEntity machine = place(test, 3);
+        for (GameType gameType : List.of(GameType.SURVIVAL, GameType.CREATIVE)) {
+            Player player = test.makeMockPlayer(gameType);
+            gameType.updatePlayerAbilities(player.getAbilities());
+            test.assertTrue(player.hasInfiniteMaterials() == (gameType == GameType.CREATIVE),
+                "fixture must exercise the actual vanilla creative-inventory behavior");
+            var inventory = player.getInventory();
+            for (int i = 0; i < inventory.getNonEquipmentItems().size(); i++) {
+                inventory.setItem(i, new ItemStack(Items.DIRT, 64));
+            }
+            machine.setItem(AutomaticStonecutterEntity.OUTPUT, new ItemStack(Items.STONE_SLAB, 5));
+            machine.unloadSlot(player, AutomaticStonecutterEntity.INPUT);
+            machine.unloadSlot(player, AutomaticStonecutterEntity.OUTPUT);
+            test.assertTrue(machine.getItem(AutomaticStonecutterEntity.INPUT).getCount() == 3
+                && machine.getItem(AutomaticStonecutterEntity.OUTPUT).getCount() == 5,
+                gameType + " full inventory must leave both machine slots untouched");
+
+            var namedSlabs = new ItemStack(Items.STONE_SLAB, 60);
+            namedSlabs.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                net.minecraft.network.chat.Component.literal("Different slab stack"));
+            inventory.setItem(1, new ItemStack(Items.STONE_SLAB, 62));
+            inventory.setItem(2, namedSlabs);
+            machine.unloadSlot(player, AutomaticStonecutterEntity.OUTPUT);
+            test.assertTrue(inventory.getItem(1).getCount() == 64 && inventory.getItem(2).getCount() == 60
+                && machine.getItem(AutomaticStonecutterEntity.OUTPUT).getCount() == 3,
+                gameType + " receives only two slabs; all three remaining slabs must stay in the machine");
+            machine.unloadSlot(player, AutomaticStonecutterEntity.OUTPUT);
+            test.assertTrue(machine.getItem(AutomaticStonecutterEntity.OUTPUT).getCount() == 3,
+                gameType + " repeated recovery must not void or duplicate the remaining slabs");
+        }
         test.succeed();
     }
 

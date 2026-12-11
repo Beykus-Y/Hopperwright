@@ -15,6 +15,7 @@ import net.minecraft.world.Container;
 import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.Containers;
 import net.minecraft.world.WorldlyContainer;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
@@ -144,12 +145,31 @@ public final class AutomaticStonecutterEntity extends BlockEntity implements Wor
     void unloadSlot(Player player, int slot) {
         ItemStack output = getItem(slot);
         if (output.isEmpty()) return;
+        Inventory inventory = player.getInventory();
         ItemStack remaining = output.copy();
-        player.getInventory().add(remaining);
+        if (player.hasInfiniteMaterials()) {
+            // Vanilla Inventory.add may clear leftovers for creative players even when nothing
+            // was inserted. Account for the matching items actually added, including offhand.
+            int before = countMatchingInventory(inventory, output);
+            inventory.add(remaining);
+            int inserted = countMatchingInventory(inventory, output) - before;
+            remaining = output.copyWithCount(output.getCount() - Math.clamp(inserted, 0, output.getCount()));
+        } else {
+            inventory.add(remaining);
+        }
         if (output.getCount() != remaining.getCount()) {
             items.set(slot, remaining);
             setChanged();
         }
+    }
+
+    private static int countMatchingInventory(Inventory inventory, ItemStack target) {
+        ItemStack offhand = inventory.getItem(Inventory.SLOT_OFFHAND);
+        int count = ItemStack.isSameItemSameComponents(offhand, target) ? offhand.getCount() : 0;
+        for (ItemStack stack : inventory.getNonEquipmentItems()) {
+            if (ItemStack.isSameItemSameComponents(stack, target)) count += stack.getCount();
+        }
+        return count;
     }
 
     private record Choice(ResourceKey<Recipe<?>> id, ItemStack prototype) {}
