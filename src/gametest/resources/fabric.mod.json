@@ -5,6 +5,7 @@
   "name": "Hopperwright gameplay tests",
   "environment": "*",
   "entrypoints": {
+    "server": ["io.github.beykusy.hopperwright.ChunkLifecycleProbe"],
     "fabric-gametest": [
       "io.github.beykusy.hopperwright.StonecutterGameTests"
     ],
