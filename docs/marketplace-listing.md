@@ -25,11 +25,11 @@ Feed stone into a hopper and cut it into stairs, slabs, or walls with redstone. 
 
 **Install:** Use Minecraft Java Edition 26.4, Java 25, Fabric Loader 0.20.1 or later, and Fabric API for 26.4. Put the mod and Fabric API JARs in the `mods` folder. For multiplayer, install matching builds on the dedicated server and all joining clients. Back up your world before trying the alpha.
 
-**Scope and testing:** The alpha includes only the automatic stonecutter and gives no XP. It does not add a loom or grindstone. Minecraft 1.21.1 and NeoForge are not supported or tested for this release. The released build passed 5 unit tests, 10 server GameTests for the mod, and a packaged dedicated-server startup check. We have not verified a two-real-client session, physical chunk unload and reload, or server cost at scale for this build. Redstone changes while the machine's chunk is unloaded are not processed.
+**Scope and testing:** The alpha includes only the automatic stonecutter and gives no XP. It does not add a loom or grindstone. Minecraft 1.21.1 and NeoForge are not supported or tested for this release. The released build passed 5 unit tests, 10 server GameTests for the mod, and a packaged dedicated-server startup check. We have not verified a session with two real clients or server cost at scale. The original release CI did not include physical chunk unload and reload; separate acceptance is tracked in [#2](https://github.com/Beykus-Y/Hopperwright/issues/2). Redstone changes while the machine's chunk is unloaded are not processed.
 
 **Feedback:** Try adding materials, sending a pulse, blocking output, and reopening a test world. If anything behaves unexpectedly, include the game, loader, and mod versions, your hopper layout, and what you expected versus what happened in [GitHub Issues](https://github.com/Beykus-Y/Hopperwright/issues). Remove private information from logs you share.
 
-**Development disclosure:** AI agents contributed to the implementation and project documentation. [Source code](https://github.com/Beykus-Y/Hopperwright) and [release checks](https://github.com/Beykus-Y/Hopperwright/actions/runs/48887084273) are public.
+**Development disclosure:** AI agents produced the initial implementation and project documentation. [Source code](https://github.com/Beykus-Y/Hopperwright) and [release checks](https://github.com/Beykus-Y/Hopperwright/actions/runs/48887084273) are public.
 
 ## Русское описание
 
@@ -41,11 +41,11 @@ Feed stone into a hopper and cut it into stairs, slabs, or walls with redstone. 
 
 **Установка:** Minecraft Java Edition 26.4, Java 25, Fabric Loader 0.20.1 или новее и Fabric API для 26.4. Положи JAR мода и Fabric API в папку `mods`. Для мультиплеера поставь одинаковые сборки на выделенный сервер и клиент каждого игрока. Перед проверкой альфы сделай резервную копию мира.
 
-**Что проверено:** В альфе есть только автоматический камнерез. Ткацкого станка и точила нет, опыт не начисляется. Minecraft 1.21.1 и NeoForge не заявлены и не проверялись. Сборка прошла 5 модульных тестов, 10 серверных GameTest мода и проверку запуска выделенного сервера с релизным JAR. Сессию с двумя реальными клиентами, фактическую выгрузку и загрузку чанка и нагрузку при большом числе станций в этой сборке ещё не проверяли. Изменения сигнала в выгруженном чанке не обрабатываются.
+**Что проверено:** В альфе есть только автоматический камнерез. Ткацкого станка и точила нет, опыт не начисляется. Minecraft 1.21.1 и NeoForge не заявлены и не проверялись. Сборка прошла 5 модульных тестов, 10 серверных GameTest мода и проверку запуска выделенного сервера с релизным JAR. Сессию с двумя реальными клиентами и нагрузку при большом числе станций ещё не проверяли. Первоначальный CI релиза ещё не включал реальную выгрузку и загрузку чанка; отдельная приёмка отслеживается в [#2](https://github.com/Beykus-Y/Hopperwright/issues/2). Изменения сигнала в выгруженном чанке не обрабатываются.
 
 **Обратная связь:** В тестовом мире подай сырьё и импульс, заполни выход и затем перезайди в мир. Если что-то пошло не так, укажи в [GitHub Issues](https://github.com/Beykus-Y/Hopperwright/issues) версии игры, загрузчика и мода, расположение воронок, ожидаемый и фактический результат. Удали личные данные из приложенных логов.
 
-**Об участии ИИ:** ИИ-агенты участвовали в разработке и написании документации. [Исходники](https://github.com/Beykus-Y/Hopperwright) и [проверки релиза](https://github.com/Beykus-Y/Hopperwright/actions/runs/48887084273) открыты.
+**Об участии ИИ:** ИИ-агенты написали первоначальную реализацию и документацию проекта. [Исходники](https://github.com/Beykus-Y/Hopperwright) и [проверки релиза](https://github.com/Beykus-Y/Hopperwright/actions/runs/48887084273) открыты.
 
 ## Changelog for the alpha file
 
