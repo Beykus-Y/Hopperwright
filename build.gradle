@@ -35,7 +35,7 @@ fabricApi {
         createSourceSet = true
         modId = 'hopperwright-test'
         enableGameTests = true
-        enableClientGameTests = false
+        enableClientGameTests = true
     }
 }
 loom {

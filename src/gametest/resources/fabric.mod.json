@@ -2,11 +2,14 @@
   "schemaVersion": 1,
   "id": "hopperwright-test",
   "version": "0.1.0",
-  "name": "Hopperwright server tests",
-  "environment": "server",
+  "name": "Hopperwright gameplay tests",
+  "environment": "*",
   "entrypoints": {
     "fabric-gametest": [
       "io.github.beykusy.hopperwright.StonecutterGameTests"
+    ],
+    "fabric-client-gametest": [
+      "io.github.beykusy.hopperwright.StonecutterClientSmoke"
     ]
   },
   "depends": {
