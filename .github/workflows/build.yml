@@ -33,6 +33,13 @@ jobs:
           fabric='fabric-api-0.169.3+26.4.jar'
           curl -fsSL --retry 2 "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.169.3+26.4/$fabric" -o "$RUNNER_TEMP/$fabric"
           python3 tools/dedicated-smoke.py "$mod" "$RUNNER_TEMP/$fabric"
+      - name: Exercise packaged chunk unload and reload
+        run: |
+          ./gradlew --no-daemon lifecycleProbeJar
+          mod=$(find build/libs -maxdepth 1 -name 'hopperwright-*.jar' ! -name '*-sources.jar')
+          probe=$(find build/test-probe -maxdepth 1 -name '*-lifecycle-probe.jar')
+          fabric='fabric-api-0.169.3+26.4.jar'
+          python3 tools/dedicated-lifecycle.py "$mod" "$RUNNER_TEMP/$fabric" "$probe"
       - name: Diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -40,6 +47,7 @@ jobs:
           name: test-reports
           path: |
             build/dedicated-smoke.log
+            build/dedicated-lifecycle.log
             build/gametest.xml
             build/run/gameTest/logs/latest.log
             build/test-results/test/

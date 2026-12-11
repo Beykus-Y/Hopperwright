@@ -45,3 +45,10 @@ loom {
         }
     }
 }
+
+// Test-only observer for the packaged dedicated server lifecycle scenario.
+tasks.register('lifecycleProbeJar', Jar) {
+    archiveClassifier = 'lifecycle-probe'
+    from sourceSets.gametest.output
+    destinationDirectory = layout.buildDirectory.dir('test-probe')
+}
