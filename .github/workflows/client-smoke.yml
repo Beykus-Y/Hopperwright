@@ -1,0 +1,44 @@
+name: Fabric client smoke
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integrated-client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/wrapper-validation@v4
+      - name: Install software graphics and virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers
+      - name: Run a real Fabric client in an isolated integrated world
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xvfb-run -a ./gradlew --no-daemon runClientGameTest | tee build/hopperwright-client-smoke.log
+          grep -Fq 'HOPPERWRIGHT_CLIENT_SMOKE_PASSED' build/hopperwright-client-smoke.log
+          for image in hopperwright_unpowered hopperwright_powered; do
+            test -n "$(find build/run/clientGameTest -name "${image}.png" -size +0c -print -quit)"
+          done
+      - name: Retain client diagnostics and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hopperwright-client-smoke
+          path: |
+            build/hopperwright-client-smoke.log
+            build/run/clientGameTest/logs/
+            build/run/clientGameTest/screenshots/
+          if-no-files-found: warn
