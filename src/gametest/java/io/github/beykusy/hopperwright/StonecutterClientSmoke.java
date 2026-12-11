@@ -3,6 +3,7 @@ package io.github.beykusy.hopperwright;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
@@ -23,7 +24,7 @@ public final class StonecutterClientSmoke implements FabricClientGameTest {
             String name = context.computeOnClient(client ->
                 Component.translatable("block.hopperwright.automatic_stonecutter").getString());
             if (!name.equals("Automatic Stonecutter")) throw new AssertionError("Unexpected English label: " + name);
-            context.takeScreenshot("hopperwright_unpowered");
+            context.takeScreenshot(TestScreenshotOptions.of("hopperwright_unpowered").disableCounterPrefix());
 
             world.getServer().runCommand("setblock " + coordinates(cutter.south()) + " minecraft:redstone_block");
             context.waitFor(client -> {
@@ -31,7 +32,7 @@ public final class StonecutterClientSmoke implements FabricClientGameTest {
                 return state.is(Hopperwright.STONECUTTER) && state.getValue(AutomaticStonecutterBlock.POWERED);
             });
             world.getConnection().waitForChunksRender();
-            context.takeScreenshot("hopperwright_powered");
+            context.takeScreenshot(TestScreenshotOptions.of("hopperwright_powered").disableCounterPrefix());
         }
         System.out.println("HOPPERWRIGHT_CLIENT_SMOKE_PASSED");
     }
