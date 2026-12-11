@@ -1,0 +1,10 @@
+{
+  "block.hopperwright.automatic_stonecutter": "Automatic Stonecutter",
+  "message.hopperwright.loaded": "Added %1$s item(s) to the input.",
+  "message.hopperwright.selected": "Selected cut: %1$s",
+  "message.hopperwright.no_matching_sample": "The loaded input cannot cut into that sample.",
+  "message.hopperwright.no_recipes": "Load an ingredient with a stonecutting recipe first.",
+  "message.hopperwright.unconfigured": "No recipe selected",
+  "message.hopperwright.missing_recipe": "Recipe no longer available",
+  "message.hopperwright.status": "%1$s  |  In: %2$s  Out: %3$s"
+}

@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "powered=false": {
+      "model": "hopperwright:block/automatic_stonecutter"
+    },
+    "powered=true": {
+      "model": "hopperwright:block/automatic_stonecutter_on"
+    }
+  }
+}

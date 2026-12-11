@@ -1,0 +1,10 @@
+{
+  "block.hopperwright.automatic_stonecutter": "Автоматический камнерез",
+  "message.hopperwright.loaded": "Загружено предметов: %1$s.",
+  "message.hopperwright.selected": "Результат резки: %1$s",
+  "message.hopperwright.no_matching_sample": "Из загруженного материала нельзя получить этот образец.",
+  "message.hopperwright.no_recipes": "Сначала загрузите материал с рецептом камнереза.",
+  "message.hopperwright.unconfigured": "Рецепт не выбран",
+  "message.hopperwright.missing_recipe": "Рецепт больше недоступен",
+  "message.hopperwright.status": "%1$s  |  Вход: %2$s  Выход: %3$s"
+}

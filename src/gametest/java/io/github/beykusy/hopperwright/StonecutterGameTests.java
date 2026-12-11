@@ -1,0 +1,148 @@
+package io.github.beykusy.hopperwright;
+
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.HopperBlock;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.phys.AABB;
+
+public final class StonecutterGameTests {
+    private static final BlockPos MACHINE = new BlockPos(3, 3, 3);
+    private static final BlockPos SIGNAL = MACHINE.east();
+
+    @GameTest(maxTicks = 20)
+    public void risingEdgeAndHeldPower(GameTestHelper test) {
+        AutomaticStonecutterEntity machine = place(test, 3);
+        test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        test.assertTrue(machine.getItem(0).getCount() == 2, "first edge should consume one stone");
+        test.assertTrue(machine.getItem(1).getCount() == 2, "one stone must cut into two slabs");
+        test.runAfterDelay(5, () -> {
+            test.assertTrue(machine.getItem(0).getCount() == 2, "held power must not process more items");
+            test.setBlock(SIGNAL, Blocks.AIR);
+            test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+            test.assertTrue(machine.getItem(0).getCount() == 1, "second edge should consume exactly one");
+            test.assertTrue(machine.getItem(1).getCount() == 4, "second edge must add two slabs");
+            test.succeed();
+        });
+    }
+
+    @GameTest
+    public void blockedOutputDoesNotConsumeInput(GameTestHelper test) {
+        AutomaticStonecutterEntity machine = place(test, 3);
+        machine.setItem(1, new ItemStack(Items.STONE_SLAB, 63));
+        test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        test.assertTrue(machine.getItem(0).getCount() == 3, "partial capacity must not consume input");
+        test.assertTrue(machine.getItem(1).getCount() == 63, "must not create a partial craft");
+        test.setBlock(SIGNAL, Blocks.AIR);
+        machine.setItem(1, new ItemStack(Items.IRON_INGOT, 1));
+        test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        test.assertTrue(machine.getItem(0).getCount() == 3, "different output item must not consume input");
+        test.assertTrue(machine.getItem(1).is(Items.IRON_INGOT), "incompatible output must stay intact");
+        test.setBlock(SIGNAL, Blocks.AIR);
+        machine.setItem(1, ItemStack.EMPTY);
+        test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        test.assertTrue(machine.getItem(0).getCount() == 2, "craft must resume on next edge");
+        test.succeed();
+    }
+
+    @GameTest(maxTicks = 100)
+    public void realHoppersRouteOnlyInputAndOutput(GameTestHelper test) {
+        test.setBlock(MACHINE, Hopperwright.STONECUTTER);
+        AutomaticStonecutterEntity machine = test.getBlockEntity(MACHINE, AutomaticStonecutterEntity.class);
+        test.setBlock(MACHINE.above(), Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, Direction.DOWN));
+        test.setBlock(MACHINE.below(), Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, Direction.DOWN));
+        HopperBlockEntity top = test.getBlockEntity(MACHINE.above(), HopperBlockEntity.class);
+        HopperBlockEntity bottom = test.getBlockEntity(MACHINE.below(), HopperBlockEntity.class);
+        top.setItem(0, new ItemStack(Items.STONE, 3));
+        test.runAfterDelay(32, () -> {
+            test.assertTrue(top.getItem(0).isEmpty(), "top hopper must supply all input");
+            test.assertTrue(machine.getItem(0).getCount() == 3, "bottom hopper must not siphon raw input");
+            test.assertTrue(bottom.isEmpty(), "bottom hopper must see no raw input");
+            machine.selectSample(test.getLevel(), new ItemStack(Items.STONE_SLAB));
+            test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        });
+        test.runAfterDelay(65, () -> {
+            test.assertTrue(machine.getItem(0).getCount() == 2, "one pulse must process one input");
+            test.assertTrue(machine.getItem(1).isEmpty(), "bottom hopper should empty the output slot");
+            int slabs = 0;
+            for (int i = 0; i < bottom.getContainerSize(); i++) {
+                ItemStack stack = bottom.getItem(i);
+                if (stack.is(Items.STONE_SLAB)) slabs += stack.getCount();
+            }
+            test.assertTrue(slabs == 2, "bottom hopper must get exactly two slabs");
+            test.succeed();
+        });
+    }
+
+    @GameTest
+    public void savedRecipeAndInventoryRoundTrip(GameTestHelper test) {
+        AutomaticStonecutterEntity machine = place(test, 4);
+        test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        CompoundTag tag = machine.saveWithoutMetadata(test.getLevel().registryAccess());
+        AutomaticStonecutterEntity restored = new AutomaticStonecutterEntity(test.absolutePos(MACHINE), test.getBlockState(MACHINE));
+        restored.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, test.getLevel().registryAccess(), tag));
+        test.assertTrue(restored.getItem(0).getCount() == 3, "input must persist");
+        test.assertTrue(restored.getItem(1).getCount() == 2, "output must persist");
+        test.assertTrue(restored.processOne(test.getLevel()), "selected recipe must persist without re-selection");
+        test.assertTrue(restored.getItem(0).getCount() == 2 && restored.getItem(1).getCount() == 4,
+            "restored inventory must process exactly one craft");
+        test.succeed();
+    }
+
+    @GameTest
+    public void removalReturnsOwnedInventoryOnce(GameTestHelper test) {
+        AutomaticStonecutterEntity machine = place(test, 3);
+        test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        BlockPos absolute = test.absolutePos(MACHINE);
+        test.setBlock(MACHINE, Blocks.AIR);
+        test.setBlock(MACHINE, Blocks.AIR);
+        int stones = 0, slabs = 0;
+        for (ItemEntity e : test.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(absolute).inflate(1.0))) {
+            if (e.getItem().is(Items.STONE)) stones += e.getItem().getCount();
+            if (e.getItem().is(Items.STONE_SLAB)) slabs += e.getItem().getCount();
+        }
+        test.assertTrue(stones == 2 && slabs == 2, "removal must drop each remaining owned stack exactly once");
+        test.assertTrue(machine.isEmpty(), "removed block entity must no longer own either stack");
+        test.succeed();
+    }
+
+    @GameTest
+    public void changingInputDoesNotChangeLockedRecipe(GameTestHelper test) {
+        AutomaticStonecutterEntity machine = place(test, 2);
+        machine.setItem(0, new ItemStack(Items.COBBLESTONE, 2));
+        test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        test.assertTrue(machine.getItem(0).getCount() == 2, "old recipe must not consume a different input");
+        test.assertTrue(machine.getItem(1).isEmpty(), "must not automatically switch recipes");
+        test.succeed();
+    }
+
+    @GameTest
+    public void packagedCraftingRecipeIsLoaded(GameTestHelper test) {
+        var key = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath("hopperwright", "automatic_stonecutter"));
+        var recipe = test.getLevel().getServer().getRecipeManager().byKey(key);
+        test.assertTrue(recipe.isPresent() && recipe.get().value().getType() == RecipeType.CRAFTING,
+            "packaged machine crafting recipe must be loaded by the actual server");
+        test.succeed();
+    }
+
+    private AutomaticStonecutterEntity place(GameTestHelper test, int input) {
+        test.setBlock(MACHINE, Hopperwright.STONECUTTER);
+        AutomaticStonecutterEntity machine = test.getBlockEntity(MACHINE, AutomaticStonecutterEntity.class);
+        machine.setItem(0, new ItemStack(Items.STONE, input));
+        machine.selectSample(test.getLevel(), new ItemStack(Items.STONE_SLAB));
+        return machine;
+    }
+}

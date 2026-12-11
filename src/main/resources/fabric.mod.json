@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "hopperwright",
+  "version": "${version}",
+  "name": "Hopperwright",
+  "description": "A redstone-driven automatic stonecutter with vanilla hopper support.",
+  "authors": [
+    "Beykus-Y"
+  ],
+  "contact": {
+    "sources": "https://github.com/Beykus-Y/Hopperwright",
+    "issues": "https://github.com/Beykus-Y/Hopperwright/issues"
+  },
+  "license": "MIT",
+  "icon": "assets/hopperwright/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.beykusy.hopperwright.Hopperwright"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.4",
+    "java": ">=25",
+    "fabric-api": ">=0.169.3+26.4"
+  }
+}

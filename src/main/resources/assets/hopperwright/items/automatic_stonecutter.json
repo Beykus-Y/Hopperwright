@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "hopperwright:block/automatic_stonecutter"
+  }
+}
