@@ -4,8 +4,8 @@ Run on Java 25 with the release JAR, Fabric API for 26.4 and a separately packag
 
 ```sh
 ./gradlew --no-daemon build lifecycleProbeJar
-python3 tools/dedicated-lifecycle.py build/libs/hopperwright-0.1.0-alpha.1.jar \
-  /path/to/fabric-api-0.169.3+26.4.jar build/test-probe/hopperwright-0.1.0-alpha.1-lifecycle-probe.jar
+python3 tools/dedicated-lifecycle.py build/libs/hopperwright-0.1.0-alpha.2.jar \
+  /path/to/fabric-api-0.169.3+26.4.jar build/test-probe/hopperwright-0.1.0-alpha.2-lifecycle-probe.jar
 ```
 
 The test boots a fresh, disposable loopback-only dedicated server. It force-loads a remote
