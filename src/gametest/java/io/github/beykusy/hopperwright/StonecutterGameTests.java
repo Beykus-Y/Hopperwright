@@ -10,7 +10,10 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -18,6 +21,8 @@ import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 public final class StonecutterGameTests {
     private static final BlockPos MACHINE = new BlockPos(3, 3, 3);
@@ -135,6 +140,70 @@ public final class StonecutterGameTests {
         var recipe = test.getLevel().getServer().getRecipeManager().byKey(key);
         test.assertTrue(recipe.isPresent() && recipe.get().value().getType() == RecipeType.CRAFTING,
             "packaged machine crafting recipe must be loaded by the actual server");
+        test.succeed();
+    }
+
+    @GameTest
+    public void actualBlockUseAndTwoPlayersCannotClaimSameOutput(GameTestHelper test) {
+        test.setBlock(MACHINE, Hopperwright.STONECUTTER);
+        AutomaticStonecutterEntity machine = test.getBlockEntity(MACHINE, AutomaticStonecutterEntity.class);
+        Player first = test.makeMockPlayer(GameType.SURVIVAL);
+        Player second = test.makeMockPlayer(GameType.SURVIVAL);
+        BlockPos at = test.absolutePos(MACHINE);
+        first.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE, 3));
+        test.useBlock(MACHINE, first, new BlockHitResult(Vec3.atCenterOf(at), Direction.UP, at, false));
+        test.assertTrue(first.getMainHandItem().isEmpty() && machine.getItem(0).getCount() == 3,
+            "a survival input click must transfer, not copy, the held stack");
+        first.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE_SLAB));
+        test.useBlock(MACHINE, first);
+        test.assertTrue(first.getMainHandItem().getCount() == 1, "the selector sample must not be consumed");
+        first.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        test.useBlock(MACHINE, first);
+        test.useBlock(MACHINE, second);
+        test.assertTrue(first.getInventory().countItem(Items.STONE_SLAB) == 2,
+            "first empty-hand interaction receives the two crafted slabs");
+        test.assertTrue(second.getInventory().countItem(Items.STONE_SLAB) == 0 && machine.getItem(1).isEmpty(),
+            "a second player interacting within the same tick cannot duplicate output");
+        test.succeed();
+    }
+
+    @GameTest(maxTicks = 20)
+    public void reloadedPowerSynchronizesWithoutCrafting(GameTestHelper test) {
+        AutomaticStonecutterEntity machine = place(test, 3);
+        test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        CompoundTag tag = machine.saveWithoutMetadata(test.getLevel().registryAccess());
+        test.setBlock(SIGNAL, Blocks.AIR);
+        test.setBlock(MACHINE, test.getBlockState(MACHINE).setValue(AutomaticStonecutterBlock.POWERED, true));
+        test.getBlockEntity(MACHINE, AutomaticStonecutterEntity.class)
+            .loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, test.getLevel().registryAccess(), tag));
+        test.runAfterDelay(3, () -> {
+            AutomaticStonecutterEntity restored = test.getBlockEntity(MACHINE, AutomaticStonecutterEntity.class);
+            test.assertTrue(!test.getBlockState(MACHINE).getValue(AutomaticStonecutterBlock.POWERED),
+                "saved HIGH must synchronize to the actual LOW signal");
+            test.assertTrue(restored.getItem(0).getCount() == 2 && restored.getItem(1).getCount() == 2,
+                "load-time signal synchronization must not craft");
+            test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+            test.assertTrue(restored.getItem(0).getCount() == 1 && restored.getItem(1).getCount() == 4,
+                "the first real edge after synchronization must craft");
+            test.succeed();
+        });
+    }
+
+    @GameTest
+    public void missingRecipeAndDeniedSidesFailClosed(GameTestHelper test) {
+        AutomaticStonecutterEntity machine = place(test, 3);
+        test.assertTrue(!machine.canPlaceItemThroughFace(AutomaticStonecutterEntity.OUTPUT,
+            new ItemStack(Items.STONE_SLAB), Direction.DOWN), "bottom output must never accept insertion");
+        test.assertTrue(!machine.canTakeItemThroughFace(AutomaticStonecutterEntity.INPUT,
+            new ItemStack(Items.STONE), Direction.UP), "top must never extract input");
+        test.assertTrue(!machine.canTakeItemThroughFace(AutomaticStonecutterEntity.INPUT,
+            new ItemStack(Items.STONE), Direction.NORTH), "horizontal face must never extract input");
+        CompoundTag tag = machine.saveWithoutMetadata(test.getLevel().registryAccess());
+        tag.putString("selected_recipe", "hopperwright:pretend_removed_recipe");
+        machine.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, test.getLevel().registryAccess(), tag));
+        test.assertTrue(!machine.processOne(test.getLevel()) && machine.getItem(0).getCount() == 3
+            && machine.getItem(1).isEmpty(), "removed datapack recipe must not consume input or fall back");
         test.succeed();
     }
 

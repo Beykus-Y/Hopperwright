@@ -10,11 +10,11 @@ Hopperwright adds one small vanilla-style automation block to Minecraft Java: th
 
 ## Use
 
-Craft a machine with a stonecutter in the center, one hopper on each side and one iron ingot above and below. Add the material by right-clicking the top face, or by a hopper from above or a horizontal face. A hopper **below** can take only completed output.
+Craft a machine with a stonecutter in the center, one hopper on each side and one iron ingot above and below. Add the material by right-clicking the top face, or by a hopper from above or a horizontal face. Use a sorted input feed: an incompatible stack can block the single input slot without consuming anything. A hopper **below** can take only completed output.
 
 - With an empty hand, sneak-right-click to cycle the recipes valid for the loaded input; the action bar names the output.
 - Alternatively, right-click a side face with an example output item to select the first matching recipe by ID. The sample is not consumed.
-- Give the machine a redstone pulse: one cut on each rising edge, not continuously while powered. Empty inputs, a removed recipe or a blocked output do nothing; a new rising edge is required after refilling/unblocking.
+- Give the machine a redstone pulse: one cut on each rising edge, not continuously while powered. Empty inputs, a removed recipe or a blocked output do nothing; a new rising edge is required after refilling/unblocking. Signals that change while the chunk is unloaded are not processed.
 - Empty-hand right-click takes output up to available player inventory space and displays status. Sneak-right-click the underside with empty hands to recover the input, or break the machine. The machine grants no XP.
 
 **Current scope:** Fabric 26.4 only. Vanilla stations are unchanged. The loom, grindstone, NeoForge and old Minecraft versions are not yet supported. Modpack-specific compatibility depends on its datapacks and mods.

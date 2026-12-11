@@ -13,5 +13,5 @@ def count(files, name_prefix=None):
 
 unit = count(Path("build/test-results/test").glob("TEST-*.xml"))
 game = count([Path("build/gametest.xml")], "hopperwright-test:")
-assert unit >= 5 and game >= 7, f"missing coverage: unit={unit}, server={game}"
+assert unit >= 5 and game >= 10, f"missing coverage: unit={unit}, server={game}"
 print(f"Verified executed tests: {unit} unit, {game} server")

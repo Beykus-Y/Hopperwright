@@ -21,6 +21,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
@@ -33,6 +34,7 @@ public final class AutomaticStonecutterEntity extends BlockEntity implements Wor
     private static final int[] OUTPUT_FACE = { OUTPUT };
     private final NonNullList<ItemStack> items = NonNullList.withSize(2, ItemStack.EMPTY);
     private ResourceKey<Recipe<?>> selected;
+    private boolean signalNeedsBaseline;
 
     public AutomaticStonecutterEntity(BlockPos pos, BlockState state) {
         super(Hopperwright.STONECUTTER_ENTITY, pos, state);
@@ -65,10 +67,31 @@ public final class AutomaticStonecutterEntity extends BlockEntity implements Wor
         return slot == OUTPUT && side == Direction.DOWN;
     }
 
+    @Override public void setLevel(Level level) {
+        super.setLevel(level);
+        scheduleSignalBaseline();
+    }
+
+    private void scheduleSignalBaseline() {
+        if (signalNeedsBaseline && level instanceof ServerLevel server) {
+            server.scheduleTick(worldPosition, getBlockState().getBlock(), 1);
+        }
+    }
+
+    boolean consumeSignalBaseline() {
+        boolean needed = signalNeedsBaseline;
+        signalNeedsBaseline = false;
+        return needed;
+    }
+
     @Override protected void loadAdditional(ValueInput value) {
         super.loadAdditional(value);
         items.clear();
         ContainerHelper.loadAllItems(value, items);
+        // Saved power is not evidence that the same signal persisted through chunk unload.
+        // On first observation after load, establish the new level without crafting.
+        signalNeedsBaseline = true;
+        scheduleSignalBaseline();
         selected = value.read("selected_recipe", Identifier.CODEC)
             .map(id -> ResourceKey.create(Registries.RECIPE, id)).orElse(null);
     }

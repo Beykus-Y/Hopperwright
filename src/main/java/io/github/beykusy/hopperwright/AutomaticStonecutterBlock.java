@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -45,17 +46,28 @@ public final class AutomaticStonecutterBlock extends BaseEntityBlock {
                                                Orientation orientation, boolean moved) {
         if (!(level instanceof ServerLevel serverLevel) || !level.getBlockState(pos).is(this)) return;
         BlockState current = level.getBlockState(pos);
+        if (!(level.getBlockEntity(pos) instanceof AutomaticStonecutterEntity machine)) return;
+        boolean baselineOnly = machine.consumeSignalBaseline();
         boolean signal = level.hasNeighborSignal(pos);
         if (signal == current.getValue(POWERED)) return;
         // Set the latch before updating inventory; callbacks cannot process this edge twice.
-        if (level.setBlock(pos, current.setValue(POWERED, signal), Block.UPDATE_CLIENTS) && signal
-            && level.getBlockEntity(pos) instanceof AutomaticStonecutterEntity machine) {
+        if (level.setBlock(pos, current.setValue(POWERED, signal), Block.UPDATE_CLIENTS) && signal && !baselineOnly) {
             machine.processOne(serverLevel);
+        }
+    }
+
+    @Override protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        if (level.getBlockEntity(pos) instanceof AutomaticStonecutterEntity machine && machine.consumeSignalBaseline()) {
+            boolean signal = level.hasNeighborSignal(pos);
+            if (state.getValue(POWERED) != signal) {
+                level.setBlock(pos, state.setValue(POWERED, signal), Block.UPDATE_CLIENTS);
+            }
         }
     }
 
     @Override protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level,
                                                     BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        if (stack.isEmpty()) return InteractionResult.TRY_WITH_EMPTY_HAND;
         if (!player.mayBuild() || player.isSpectator()) return InteractionResult.PASS;
         if (level instanceof ServerLevel serverLevel
             && level.getBlockEntity(pos) instanceof AutomaticStonecutterEntity machine) {
