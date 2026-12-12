@@ -1,6 +1,10 @@
 pluginManagement {
     repositories {
         maven { url = 'https://maven.fabricmc.net/' }
+        // Use the documented Central mirror only on GitHub runners (Central can return HTTP 429).
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            maven { url = 'https://maven-central-eu.storage-download.googleapis.com/maven2/' }
+        }
         gradlePluginPortal()
     }
 }
