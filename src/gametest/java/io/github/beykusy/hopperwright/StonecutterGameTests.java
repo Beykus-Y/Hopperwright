@@ -94,6 +94,41 @@ public final class StonecutterGameTests {
         });
     }
 
+    @GameTest(maxTicks = 80)
+    public void freeingHopperBackpressureRequiresFreshEdge(GameTestHelper test) {
+        AutomaticStonecutterEntity machine = place(test, 3);
+        test.setBlock(MACHINE.below(), Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, Direction.DOWN));
+        HopperBlockEntity bottom = test.getBlockEntity(MACHINE.below(), HopperBlockEntity.class);
+        for (int i = 0; i < bottom.getContainerSize(); i++) {
+            bottom.setItem(i, new ItemStack(Items.DIRT, 64));
+        }
+        machine.setItem(AutomaticStonecutterEntity.OUTPUT, new ItemStack(Items.STONE_SLAB, 63));
+        test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+
+        test.runAfterDelay(16, () -> {
+            test.assertTrue(machine.getItem(AutomaticStonecutterEntity.INPUT).getCount() == 3
+                && machine.getItem(AutomaticStonecutterEntity.OUTPUT).getCount() == 63,
+                "a full output hopper must not make a blocked craft consume input");
+            bottom.setItem(0, ItemStack.EMPTY);
+        });
+
+        test.runAfterDelay(50, () -> {
+            int drained = bottom.getItem(0).getCount();
+            int output = machine.getItem(AutomaticStonecutterEntity.OUTPUT).getCount();
+            test.assertTrue(bottom.getItem(0).is(Items.STONE_SLAB) && drained > 0 && drained + output == 63,
+                "a real hopper must relieve backpressure without creating or losing old output");
+            test.assertTrue(machine.getItem(AutomaticStonecutterEntity.INPUT).getCount() == 3,
+                "free space must not retry a blocked edge while the signal remains high");
+            test.setBlock(SIGNAL, Blocks.AIR);
+            test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+            test.assertTrue(machine.getItem(AutomaticStonecutterEntity.INPUT).getCount() == 2,
+                "the next rising edge must consume one input");
+            test.assertTrue(machine.getItem(AutomaticStonecutterEntity.OUTPUT).getCount() + bottom.getItem(0).getCount() == 65,
+                "the next rising edge must add exactly two slabs");
+            test.succeed();
+        });
+    }
+
     @GameTest
     public void savedRecipeAndInventoryRoundTrip(GameTestHelper test) {
         AutomaticStonecutterEntity machine = place(test, 4);
