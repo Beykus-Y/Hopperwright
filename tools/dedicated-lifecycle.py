@@ -1,5 +1,6 @@
 """Black-box packaged server acceptance for physical chunk lifecycle and saved-world restart."""
 import argparse
+import hashlib
 import json
 from math import ceil
 from pathlib import Path
@@ -16,6 +17,11 @@ SIGNAL = "16385 100 16384"
 RECIPE = "minecraft:stone_slab_from_stone_stonecutting"
 BLOCK = "hopperwright:automatic_stonecutter"
 URL = "https://meta.fabricmc.net/v2/versions/loader/26.4/0.20.1/1.1.2/server/jar"
+
+ALPHA_ONE = "hopperwright-0.1.0-alpha.1.jar"
+ALPHA_ONE_URL = "https://github.com/Beykus-Y/Hopperwright/releases/download/v0.1.0-alpha.1/" + ALPHA_ONE
+ALPHA_ONE_SHA256 = "f8fccded961192cfceeea28d695373ad8717b2a6d5126510802454c0b003f761"
+UPGRADE_WORLD = "alpha1-upgrade"
 
 
 class Server:
@@ -263,6 +269,70 @@ def run_server(cmd, work, log, scenario):
             server.thread.join(timeout=3)
 
 
+
+def verify_alpha_upgrade(cmd, work, log, current_mod, probe):
+    # Use a separate world and the actual released binary; do not generate or edit any NBT files.
+    mods = work / "mods"
+    release_jar = work / ALPHA_ONE
+    subprocess.run(
+        ["curl", "-fsSL", "--retry", "2", "--max-time", "50", ALPHA_ONE_URL, "-o", str(release_jar)],
+        check=True, timeout=160,
+    )
+    with release_jar.open("rb") as jar:
+        if hashlib.file_digest(jar, "sha256").hexdigest() != ALPHA_ONE_SHA256:
+            raise RuntimeError("Published alpha.1 release JAR did not match its pinned SHA-256")
+    with current_mod.open("rb") as jar:
+        if hashlib.file_digest(jar, "sha256").hexdigest() == ALPHA_ONE_SHA256:
+            raise RuntimeError("Upgrade test requires a different candidate JAR than the source release")
+
+    (mods / current_mod.name).unlink()
+    (mods / probe.name).unlink()
+    shutil.copy2(release_jar, mods / ALPHA_ONE)
+    with (work / "server.properties").open("a", encoding="utf-8") as props:
+        props.write(f"level-name={UPGRADE_WORLD}\n")
+    upgrade_cmd = [arg for arg in cmd if arg != "-Dhopperwright.lifecycleProbe=true"]
+
+    def seed(server):
+        server.wait(r"\bhopperwright\s+0\.1\.0-alpha\.1\s*$", 135)
+        server.wait(r"Done \([\d.,]+s\)!", 135)
+        server.command("forceload add 16384 16384", r"Marked chunk")
+        server.wait_loaded()
+        server.command(f"setblock {POS} {BLOCK}", r"Changed the block")
+        server.command(f"item replace block {POS} container.0 with minecraft:stone 3", r"Replaced 1 slot")
+        server.command(f'data merge block {POS} {{selected_recipe:"{RECIPE}"}}', r"Modified block data")
+        server.sprint(10)
+        server.command(f"setblock {SIGNAL} minecraft:redstone_block", r"Changed the block")
+        server.check_inventory(2, 2)
+        server.command("save-all flush", r"Saved the game")
+
+    def verify(server):
+        server.wait(r"Done \([\d.,]+s\)!", 135)
+        server.wait_loaded()
+        server.sprint(30)
+        # One cut happened before the upgrade; sustained power must not trigger a phantom cut.
+        server.check_inventory(2, 2)
+        server.command(f"execute if block {SIGNAL} minecraft:redstone_block run say HOPPERWRIGHT_SIGNAL_HELD",
+                       r"\[Server\] HOPPERWRIGHT_SIGNAL_HELD")
+        server.command(f"setblock {SIGNAL} minecraft:air", r"Changed the block")
+        server.command(f"setblock {SIGNAL} minecraft:redstone_block", r"Changed the block")
+        server.sprint(30)
+        # Exactly one new cut, conserving the original three stone equivalents.
+        server.check_inventory(1, 4)
+
+    log.write("\n--- Seed another world with the published, checksum-pinned alpha.1 JAR ---\n")
+    log.flush()
+    run_server(upgrade_cmd, work, log, seed)
+    if not (work / UPGRADE_WORLD / "level.dat").is_file():
+        raise RuntimeError("Published alpha did not leave the dedicated upgrade world save")
+    (mods / ALPHA_ONE).unlink()
+    shutil.copy2(current_mod, mods / current_mod.name)
+    log.write("\n--- Install only the candidate JAR and boot the unchanged alpha.1 world in a new JVM ---\n")
+    log.flush()
+    run_server(upgrade_cmd, work, log, verify)
+    print("HOPPERWRIGHT_ALPHA_UPGRADE_PASSED: published alpha.1 to candidate; recipe, inventory and held power preserved.",
+          flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mod", type=Path)
@@ -315,6 +385,8 @@ def main():
                 if args.measure_ticks:
                     server.measure_paced_ticks(args.benchmark_hoppers)
             run_server(cmd, work, log, second_process)
+            if not (args.local_knot_classpath or args.measure_ticks or args.measure_idle):
+                verify_alpha_upgrade(cmd, work, log, args.mod, args.probe)
     print("Physical unload/reload and dedicated process restart preserved inventory, selected recipe and latch.")
     print("Verified no phantom/catch-up cuts, no consumption at full output, and exactly one cut on each valid edge.")
 
