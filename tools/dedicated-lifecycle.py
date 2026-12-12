@@ -333,13 +333,14 @@ def verify_alpha_upgrade(cmd, work, log, current_mod, probe):
           flush=True)
 
 
-def verify_hopper_chain(server, label):
+def verify_hopper_chain(server, label, continuous=False):
     # All five containers lie in the same explicitly loaded chunk, without any
     # injected inventory writes except the initial chest seed.
-    x, z = 16390, 16390
+    x, z = (16394, 16394) if continuous else (16390, 16390)
     pos = lambda y: f"{x} {y} {z}"
     source, upper, cutter, lower, sink = [pos(y) for y in (102, 101, 100, 99, 98)]
     signal, lock = f"{x+1} 100 {z}", f"{x-1} 99 {z}"
+    total_stone_equivalents = 4
 
     def place(where, block):
         server.command(f"setblock {where} {block}", r"Changed the block")
@@ -363,7 +364,7 @@ def verify_hopper_chain(server, label):
                     found[item.group(1)] += int(re.search(r"\bcount:\s*(\d+)", stack).group(1))
             stone.append(found["stone"])
             slabs.append(found["stone_slab"])
-        if stone != wanted_stone or slabs != wanted_slabs or sum(stone) * 2 + sum(slabs) != 8:
+        if stone != wanted_stone or slabs != wanted_slabs or sum(stone) * 2 + sum(slabs) != 2 * total_stone_equivalents:
             raise AssertionError(f"{label} {stage}: expected {wanted_stone} stone/{wanted_slabs} slabs,"
                                  f" got {stone}/{slabs} across chest/hopper/cutter/hopper/chest")
         print(f"HOPPER_CHAIN {label} {stage} lower_enabled={enabled} cutter_powered={powered}"
@@ -375,13 +376,32 @@ def verify_hopper_chain(server, label):
     place(upper, "minecraft:hopper[facing=down]")
     place(source, "minecraft:chest")
     server.command(f'item replace block {source} container.0 with minecraft:stone 4', r"Replaced 1 slot")
-    server.command(f'data merge block {cutter} {{selected_recipe:"{RECIPE}"}}', r"Modified block data")
+    mode_data = ",continuous:1b" if continuous else ""
+    server.command(f'data merge block {cutter} {{selected_recipe:"{RECIPE}"{mode_data}}}', r"Modified block data")
     server.sprint(120)
     verify_state("loaded", False, True, [0, 0, 4, 0, 0], [0, 0, 0, 0, 0])
 
     # The conductor beside the cutter is offset from both hoppers.
     place(signal, "minecraft:redstone_block")
     server.sprint(120)
+    if continuous:
+        verify_state("continuous_held", True, True, [0, 0, 0, 0, 0], [0, 0, 0, 0, 8])
+        # Fill the real output buffer with the vanilla drain locked. Feed a
+        # second batch while the cutter remains powered; no new rising edge.
+        place(lock, "minecraft:redstone_block")
+        total_stone_equivalents += 35
+        server.command(f"item replace block {source} container.0 with minecraft:stone 35", r"Replaced 1 slot")
+        server.sprint(400)
+        verify_state("continuous_backpressure", True, False, [0, 0, 3, 0, 0], [0, 0, 64, 0, 8])
+        # Unlocking only the hopper resumes both drain and processing. This
+        # proves the real extraction wakeup, not merely a direct slot edit.
+        place(lock, "minecraft:air")
+        server.sprint(700)
+        verify_state("continuous_resumed", True, True, [0, 0, 0, 0, 0], [0, 0, 0, 0, 78])
+        place(signal, "minecraft:air")
+        verify_state("continuous_released", False, True, [0, 0, 0, 0, 0], [0, 0, 0, 0, 78])
+        print(f"HOPPERWRIGHT_CONTINUOUS_HOPPER_CHAIN_PASSED {label}", flush=True)
+        return
     verify_state("isolated_held", True, True, [0, 0, 3, 0, 0], [0, 0, 0, 0, 2])
     place(signal, "minecraft:air")
     server.sprint(30)
@@ -480,6 +500,7 @@ def main():
                 server.verify(args.measure_idle)
                 if assert_release_chain:
                     verify_hopper_chain(server, "candidate")
+                    verify_hopper_chain(server, "candidate", continuous=True)
             run_server(cmd, work, log, first_process)
             if not (work / "world" / "level.dat").is_file():
                 raise RuntimeError("first process did not leave a world save")

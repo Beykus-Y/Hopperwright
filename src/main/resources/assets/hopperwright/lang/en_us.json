@@ -6,5 +6,16 @@
   "message.hopperwright.no_recipes": "Load an ingredient with a stonecutting recipe first.",
   "message.hopperwright.unconfigured": "No recipe selected",
   "message.hopperwright.missing_recipe": "Recipe no longer available",
-  "message.hopperwright.status": "%1$s  |  In: %2$s  Out: %3$s"
+  "message.hopperwright.status": "%1$s  |  In: %2$s  Out: %3$s",
+  "screen.hopperwright.input": "Input",
+  "screen.hopperwright.output": "Output",
+  "screen.hopperwright.recipe": "Recipe",
+  "screen.hopperwright.previous": "Select previous valid recipe",
+  "screen.hopperwright.next": "Select next valid recipe",
+  "screen.hopperwright.pulse": "Mode: one cut per pulse",
+  "screen.hopperwright.continuous": "Mode: continuous while powered",
+  "screen.hopperwright.mode_hint": "Click to switch modes. Keep the output hopper unpowered.",
+  "screen.hopperwright.pick_recipe": "Use arrows to choose a recipe",
+  "screen.hopperwright.recipe_count": "%s ×%s per cut",
+  "message.hopperwright.no_matching_input": "no matching input"
 }

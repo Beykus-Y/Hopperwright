@@ -36,6 +36,9 @@ public final class AutomaticStonecutterEntity extends BlockEntity implements Wor
     private final NonNullList<ItemStack> items = NonNullList.withSize(2, ItemStack.EMPTY);
     private ResourceKey<Recipe<?>> selected;
     private boolean signalNeedsBaseline;
+    private static final int CONTINUOUS_INTERVAL = 8; // vanilla hopper cadence
+    private boolean continuous;
+    private long nextContinuousCut;
 
     public AutomaticStonecutterEntity(BlockPos pos, BlockState state) {
         super(Hopperwright.STONECUTTER_ENTITY, pos, state);
@@ -68,6 +71,47 @@ public final class AutomaticStonecutterEntity extends BlockEntity implements Wor
         return slot == OUTPUT && side == Direction.DOWN;
     }
 
+    boolean isContinuous() { return continuous; }
+
+    void toggleMode() {
+        continuous = !continuous;
+        setChanged();
+    }
+
+    @Override public void setChanged() {
+        super.setChanged();
+        scheduleContinuous();
+    }
+
+    void scheduleContinuous() {
+        if (continuous && !signalNeedsBaseline && !isRemoved() && level instanceof ServerLevel server
+            && getBlockState().is(Hopperwright.STONECUTTER)
+            && getBlockState().getValue(AutomaticStonecutterBlock.POWERED) && selected != null
+            && !getItem(INPUT).isEmpty()) {
+            ItemStack output = getItem(OUTPUT);
+            if (output.isEmpty() || output.getCount() < getMaxStackSize(output)) {
+                scheduleContinuous(server, Math.max(CONTINUOUS_INTERVAL, nextContinuousCut - server.getGameTime()));
+            }
+        }
+    }
+
+    private void scheduleContinuous(ServerLevel server, long delay) {
+        server.scheduleTick(worldPosition, getBlockState().getBlock(), (int) delay);
+    }
+
+    void runContinuous(ServerLevel server) {
+        if (!continuous || !getBlockState().getValue(AutomaticStonecutterBlock.POWERED)) return;
+        // A scheduled tick from a previous mode/edge is allowed to wake the machine, not bypass the rate cap.
+        long now = server.getGameTime();
+        if (now < nextContinuousCut) {
+            scheduleContinuous(server, nextContinuousCut - now);
+            return;
+        }
+        nextContinuousCut = now + CONTINUOUS_INTERVAL;
+        // Successful craft marks the inventory dirty and may re-arm; a stalled craft does not poll.
+        processOne(server);
+    }
+
     @Override public void setLevel(Level level) {
         super.setLevel(level);
         scheduleSignalBaseline();
@@ -92,6 +136,8 @@ public final class AutomaticStonecutterEntity extends BlockEntity implements Wor
         // Saved power is not evidence that the same signal persisted through chunk unload.
         // On first observation after load, establish the new level without crafting.
         signalNeedsBaseline = true;
+        continuous = value.getBooleanOr("continuous", false);
+        nextContinuousCut = 0;
         scheduleSignalBaseline();
         selected = value.read("selected_recipe", Identifier.CODEC)
             .map(id -> ResourceKey.create(Registries.RECIPE, id)).orElse(null);
@@ -99,6 +145,7 @@ public final class AutomaticStonecutterEntity extends BlockEntity implements Wor
     @Override protected void saveAdditional(ValueOutput value) {
         super.saveAdditional(value);
         ContainerHelper.saveAllItems(value, items);
+        if (continuous) value.putBoolean("continuous", true);
         if (selected != null) value.store("selected_recipe", Identifier.CODEC, selected.identifier());
     }
 
@@ -111,16 +158,22 @@ public final class AutomaticStonecutterEntity extends BlockEntity implements Wor
         super.preRemoveSideEffects(pos, state);
     }
 
-    boolean processOne(ServerLevel serverLevel) {
+    ItemStack selectedPreview(ServerLevel serverLevel) {
         ItemStack input = getItem(INPUT);
-        if (selected == null || input.isEmpty()) return false;
+        if (selected == null || input.isEmpty()) return ItemStack.EMPTY;
         RecipeHolder<?> holder = serverLevel.getServer().getRecipeManager().byKey(selected).orElse(null);
-        if (holder == null || !(holder.value() instanceof StonecutterRecipe recipe)) return false;
+        if (holder == null || !(holder.value() instanceof StonecutterRecipe recipe)) return ItemStack.EMPTY;
         SingleRecipeInput recipeInput = new SingleRecipeInput(input.copyWithCount(1));
-        if (!recipe.matches(recipeInput, serverLevel)) return false;
+        if (!recipe.matches(recipeInput, serverLevel)) return ItemStack.EMPTY;
         ItemStack result = recipe.assemble(recipeInput);
+        return result.isEmpty() || !result.isItemEnabled(serverLevel.enabledFeatures()) ? ItemStack.EMPTY : result;
+    }
+
+    boolean processOne(ServerLevel serverLevel) {
+        ItemStack result = selectedPreview(serverLevel);
+        if (result.isEmpty()) return false;
+        ItemStack input = getItem(INPUT);
         ItemStack output = getItem(OUTPUT);
-        if (result.isEmpty() || !result.isItemEnabled(serverLevel.enabledFeatures())) return false;
         int capacity = getMaxStackSize(result);
         if (!InventoryMath.fits(output.getCount(), result.getCount(), capacity,
                 output.isEmpty() || ItemStack.isSameItemSameComponents(output, result))) return false;
@@ -203,26 +256,41 @@ public final class AutomaticStonecutterEntity extends BlockEntity implements Wor
     }
 
     Component cycleRecipe(ServerLevel world) {
+        return moveRecipe(world, 1)
+            ? Component.translatable("message.hopperwright.selected", selectedPreview(world).getHoverName())
+            : Component.translatable("message.hopperwright.no_recipes");
+    }
+
+    boolean moveRecipe(ServerLevel world, int step) {
         List<Choice> choices = choices(world);
-        if (choices.isEmpty()) return Component.translatable("message.hopperwright.no_recipes");
-        int next = 0;
+        if (choices.isEmpty()) return false;
+        int next = step < 0 ? choices.size() - 1 : 0;
         for (int i = 0; i < choices.size(); i++) {
             if (choices.get(i).id.equals(selected)) {
-                next = (i + 1) % choices.size();
+                next = Math.floorMod(i + step, choices.size());
                 break;
             }
         }
-        Choice choice = choices.get(next);
-        selected = choice.id;
-        setChanged();
-        return Component.translatable("message.hopperwright.selected", choice.prototype.getHoverName());
+        ResourceKey<Recipe<?>> nextId = choices.get(next).id;
+        if (!nextId.equals(selected)) {
+            selected = nextId;
+            setChanged();
+        } else {
+            // Explicit reselection also allows a powered machine to retry after a datapack reload.
+            scheduleContinuous();
+        }
+        return true;
     }
 
     Component status(ServerLevel world) {
         Component recipe = selected == null ? Component.translatable("message.hopperwright.unconfigured")
             : world.getServer().getRecipeManager().byKey(selected)
                 .filter(holder -> holder.value() instanceof StonecutterRecipe)
-                .map(holder -> Component.literal(selected.identifier().toString()))
+                .map(holder -> {
+                    ItemStack preview = selectedPreview(world);
+                    return preview.isEmpty() ? Component.translatable("message.hopperwright.no_matching_input")
+                        : preview.getHoverName();
+                })
                 .orElse(Component.translatable("message.hopperwright.missing_recipe"));
         return Component.translatable("message.hopperwright.status", recipe, getItem(INPUT).getCount(), getItem(OUTPUT).getCount());
     }

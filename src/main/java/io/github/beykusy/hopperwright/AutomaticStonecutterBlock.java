@@ -7,6 +7,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -49,20 +50,28 @@ public final class AutomaticStonecutterBlock extends BaseEntityBlock {
         if (!(level.getBlockEntity(pos) instanceof AutomaticStonecutterEntity machine)) return;
         boolean baselineOnly = machine.consumeSignalBaseline();
         boolean signal = level.hasNeighborSignal(pos);
-        if (signal == current.getValue(POWERED)) return;
+        if (signal == current.getValue(POWERED)) {
+            if (baselineOnly && signal) machine.scheduleContinuous();
+            return;
+        }
         // Set the latch before updating inventory; callbacks cannot process this edge twice.
-        if (level.setBlock(pos, current.setValue(POWERED, signal), Block.UPDATE_CLIENTS) && signal && !baselineOnly) {
-            machine.processOne(serverLevel);
+        if (level.setBlock(pos, current.setValue(POWERED, signal), Block.UPDATE_CLIENTS) && signal) {
+            if (machine.isContinuous()) machine.scheduleContinuous();
+            else if (!baselineOnly) machine.processOne(serverLevel);
         }
     }
 
     @Override protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-        if (level.getBlockEntity(pos) instanceof AutomaticStonecutterEntity machine && machine.consumeSignalBaseline()) {
+        if (!(level.getBlockEntity(pos) instanceof AutomaticStonecutterEntity machine)) return;
+        if (machine.consumeSignalBaseline()) {
             boolean signal = level.hasNeighborSignal(pos);
             if (state.getValue(POWERED) != signal) {
                 level.setBlock(pos, state.setValue(POWERED, signal), Block.UPDATE_CLIENTS);
             }
+            if (signal) machine.scheduleContinuous();
+            return;
         }
+        machine.runContinuous(level);
     }
 
     @Override protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level,
@@ -87,11 +96,15 @@ public final class AutomaticStonecutterBlock extends BaseEntityBlock {
         if (!player.mayBuild() || player.isSpectator()) return InteractionResult.PASS;
         if (level instanceof ServerLevel serverLevel
             && level.getBlockEntity(pos) instanceof AutomaticStonecutterEntity machine) {
-            if (player.isShiftKeyDown() && hit.getDirection() != Direction.DOWN) {
-                player.sendOverlayMessage(machine.cycleRecipe(serverLevel));
-            } else {
-                machine.unloadSlot(player, player.isShiftKeyDown() ? AutomaticStonecutterEntity.INPUT : AutomaticStonecutterEntity.OUTPUT);
+            if (!player.isShiftKeyDown()) {
+                player.openMenu(new SimpleMenuProvider(
+                    (id, inventory, owner) -> new StonecutterControlMenu(id, inventory, machine, serverLevel),
+                    Component.translatable("block.hopperwright.automatic_stonecutter")));
+            } else if (hit.getDirection() == Direction.DOWN) {
+                machine.unloadSlot(player, AutomaticStonecutterEntity.INPUT);
                 player.sendOverlayMessage(machine.status(serverLevel));
+            } else {
+                player.sendOverlayMessage(machine.cycleRecipe(serverLevel));
             }
         }
         return InteractionResult.SUCCESS;

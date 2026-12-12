@@ -29,7 +29,8 @@ jobs:
           mkdir -p build
           xvfb-run -a ./gradlew --no-daemon runClientGameTest | tee build/hopperwright-client-smoke.log
           grep -Fq 'HOPPERWRIGHT_CLIENT_SMOKE_PASSED' build/hopperwright-client-smoke.log
-          for image in hopperwright_unpowered hopperwright_powered; do
+          grep -Fq 'HOPPERWRIGHT_CLIENT_CONTROLS_PASSED' build/hopperwright-client-smoke.log
+          for image in hopperwright_unpowered hopperwright_powered hopperwright_controls; do
             test -n "$(find build/run/clientGameTest -name "${image}.png" -size +0c -print -quit)"
           done
       - name: Retain client diagnostics and screenshots

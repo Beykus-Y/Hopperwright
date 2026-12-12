@@ -6,5 +6,16 @@
   "message.hopperwright.no_recipes": "Сначала загрузите материал с рецептом камнереза.",
   "message.hopperwright.unconfigured": "Рецепт не выбран",
   "message.hopperwright.missing_recipe": "Рецепт больше недоступен",
-  "message.hopperwright.status": "%1$s  |  Вход: %2$s  Выход: %3$s"
+  "message.hopperwright.status": "%1$s  |  Вход: %2$s  Выход: %3$s",
+  "screen.hopperwright.input": "Вход",
+  "screen.hopperwright.output": "Выход",
+  "screen.hopperwright.recipe": "Рецепт",
+  "screen.hopperwright.previous": "Выбрать предыдущий подходящий рецепт",
+  "screen.hopperwright.next": "Выбрать следующий подходящий рецепт",
+  "screen.hopperwright.pulse": "Режим: рез на импульс",
+  "screen.hopperwright.continuous": "Режим: рез при питании",
+  "screen.hopperwright.mode_hint": "Нажмите для смены режима. Не запитывайте выходную воронку.",
+  "screen.hopperwright.pick_recipe": "Выберите рецепт стрелками",
+  "screen.hopperwright.recipe_count": "%s ×%s за рез",
+  "message.hopperwright.no_matching_input": "нет подходящего сырья"
 }

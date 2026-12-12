@@ -8,6 +8,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.flag.FeatureFlagSet;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
@@ -27,6 +29,9 @@ public final class Hopperwright implements ModInitializer {
     public static final BlockEntityType<AutomaticStonecutterEntity> STONECUTTER_ENTITY = Registry.register(
         BuiltInRegistries.BLOCK_ENTITY_TYPE, ID,
         FabricBlockEntityTypeBuilder.create(AutomaticStonecutterEntity::new, STONECUTTER).build());
+
+    public static final MenuType<StonecutterControlMenu> STONECUTTER_MENU = Registry.register(
+        BuiltInRegistries.MENU, ID, new MenuType<>(StonecutterControlMenu::new, FeatureFlagSet.of()));
 
     @Override public void onInitialize() {
         ResourceKey<CreativeModeTab> redstone = ResourceKey.create(Registries.CREATIVE_MODE_TAB, Identifier.withDefaultNamespace("redstone_blocks"));
