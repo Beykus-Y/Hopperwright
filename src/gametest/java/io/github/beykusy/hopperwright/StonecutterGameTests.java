@@ -196,12 +196,18 @@ public final class StonecutterGameTests {
         test.assertTrue(first.getMainHandItem().getCount() == 1, "the selector sample must not be consumed");
         first.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
-        test.useBlock(MACHINE, first);
-        test.useBlock(MACHINE, second);
-        test.assertTrue(first.getInventory().countItem(Items.STONE_SLAB) == 2,
-            "first empty-hand interaction receives the two crafted slabs");
-        test.assertTrue(second.getInventory().countItem(Items.STONE_SLAB) == 0 && machine.getItem(1).isEmpty(),
-            "a second player interacting within the same tick cannot duplicate output");
+        first.setPos(at.getX() + 0.5, at.getY(), at.getZ() + 1.5);
+        second.setPos(at.getX() + 1.5, at.getY(), at.getZ() + 0.5);
+        StonecutterControlMenu firstMenu = new StonecutterControlMenu(1, first.getInventory(), machine, test.getLevel());
+        StonecutterControlMenu secondMenu = new StonecutterControlMenu(2, second.getInventory(), machine, test.getLevel());
+        test.assertTrue(firstMenu.stillValid(first) && secondMenu.stillValid(second), "nearby owners can use the machine");
+        test.assertTrue(firstMenu.quickMoveStack(first, AutomaticStonecutterEntity.OUTPUT).getCount() == 2,
+            "first menu takes the real output");
+        test.assertTrue(secondMenu.quickMoveStack(second, AutomaticStonecutterEntity.OUTPUT).isEmpty(),
+            "second menu cannot claim the same output through stale state");
+        test.assertTrue(first.getInventory().countItem(Items.STONE_SLAB) == 2
+            && second.getInventory().countItem(Items.STONE_SLAB) == 0 && machine.getItem(1).isEmpty(),
+            "the two menus and machine together conserve both slabs");
         test.succeed();
     }
 
@@ -276,6 +282,74 @@ public final class StonecutterGameTests {
         machine.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, test.getLevel().registryAccess(), tag));
         test.assertTrue(!machine.processOne(test.getLevel()) && machine.getItem(0).getCount() == 3
             && machine.getItem(1).isEmpty(), "removed datapack recipe must not consume input or fall back");
+        test.succeed();
+    }
+
+    @GameTest(maxTicks = 80)
+    public void continuousCadenceAndBackpressure(GameTestHelper test) {
+        AutomaticStonecutterEntity machine = place(test, 4);
+        machine.toggleMode();
+        machine.setItem(AutomaticStonecutterEntity.OUTPUT, new ItemStack(Items.STONE_SLAB, 63));
+        test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        test.runAfterDelay(12, () -> {
+            test.assertTrue(machine.getItem(0).getCount() == 4 && machine.getItem(1).getCount() == 63,
+                "continuous full/partial backpressure must not consume input");
+            machine.removeItem(AutomaticStonecutterEntity.OUTPUT, 3);
+            // Refill/reselection should not create multiple scheduled cuts in one tick.
+            machine.setChanged();
+            machine.setChanged();
+        });
+        test.runAfterDelay(25, () -> {
+            test.assertTrue(machine.getItem(0).getCount() == 3 && machine.getItem(1).getCount() == 62,
+                "freed capacity resumes exactly one craft after eight ticks");
+        });
+        test.runAfterDelay(34, () -> {
+            test.assertTrue(machine.getItem(0).getCount() == 2 && machine.getItem(1).getCount() == 64,
+                "one further scheduled cut fills the output at the rate limit");
+            test.setBlock(SIGNAL, Blocks.AIR);
+            machine.removeItem(AutomaticStonecutterEntity.OUTPUT, 64);
+        });
+        test.runAfterDelay(48, () -> {
+            test.assertTrue(machine.getItem(0).getCount() == 2 && machine.getItem(1).isEmpty(),
+                "turning power off cancels meaningful processing even with room");
+            test.setBlock(SIGNAL, Blocks.REDSTONE_BLOCK);
+        });
+        test.runAfterDelay(68, () -> {
+            test.assertTrue(machine.getItem(0).isEmpty() && machine.getItem(1).getCount() == 4,
+                "held power performs two bounded cuts and never manufactures a fifth slab");
+            test.succeed();
+        });
+    }
+
+    @GameTest
+    public void modeAndMenuKeepServerAuthority(GameTestHelper test) {
+        AutomaticStonecutterEntity machine = place(test, 2);
+        Player near = test.makeMockPlayer(GameType.SURVIVAL);
+        BlockPos at = test.absolutePos(MACHINE);
+        near.setPos(at.getX() + 0.5, at.getY(), at.getZ() + 1.5);
+        StonecutterControlMenu menu = new StonecutterControlMenu(1, near.getInventory(), machine, test.getLevel());
+        test.assertTrue(menu.stillValid(near) && !machine.isContinuous(), "saved/default mode is pulse");
+        test.assertTrue(menu.clickMenuButton(near, StonecutterControlMenu.NEXT),
+            "valid recipe can be selected using the authoritative input");
+        menu.broadcastChanges();
+        test.assertTrue(menu.getSlot(StonecutterControlMenu.PREVIEW).hasItem()
+            && !menu.getSlot(StonecutterControlMenu.PREVIEW).mayPickup(near)
+            && !menu.getSlot(StonecutterControlMenu.PREVIEW).mayPlace(new ItemStack(Items.STONE))
+            && !menu.canDragTo(menu.getSlot(StonecutterControlMenu.PREVIEW))
+            && menu.quickMoveStack(near, StonecutterControlMenu.PREVIEW).isEmpty(),
+            "a live recipe preview cannot be used as storage or extracted");
+        menu.clicked(StonecutterControlMenu.PREVIEW, 0, net.minecraft.world.inventory.ContainerInput.PICKUP, near);
+        test.assertTrue(menu.getCarried().isEmpty() && machine.getItem(1).isEmpty(), "preview click is inert");
+        test.assertTrue(!menu.clickMenuButton(near, 97) && !machine.isContinuous(), "unrecognized requests do nothing");
+        test.assertTrue(menu.clickMenuButton(near, StonecutterControlMenu.TOGGLE) && machine.isContinuous(),
+            "server toggles this machine's mode");
+        CompoundTag tag = machine.saveWithoutMetadata(test.getLevel().registryAccess());
+        AutomaticStonecutterEntity restored = new AutomaticStonecutterEntity(at, test.getBlockState(MACHINE));
+        restored.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, test.getLevel().registryAccess(), tag));
+        test.assertTrue(restored.isContinuous(), "continuous mode persists through the real NBT codec");
+        near.setPos(at.getX() + 30.0, at.getY(), at.getZ());
+        test.assertTrue(!menu.stillValid(near) && !menu.clickMenuButton(near, StonecutterControlMenu.TOGGLE)
+            && machine.isContinuous(), "distant stale menu cannot change mode");
         test.succeed();
     }
 

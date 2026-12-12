@@ -17,6 +17,9 @@
   "entrypoints": {
     "main": [
       "io.github.beykusy.hopperwright.Hopperwright"
+    ],
+    "client": [
+      "io.github.beykusy.hopperwright.HopperwrightClient"
     ]
   },
   "depends": {
