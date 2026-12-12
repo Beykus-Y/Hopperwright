@@ -45,20 +45,20 @@ public final class StonecutterClientSmoke implements FabricClientGameTest {
             context.runOnClient(client -> client.gameMode.useItemOn(client.player,
                 InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(cutter), Direction.WEST, cutter, false)));
             context.waitForScreen(StonecutterControlScreen.class);
-            context.waitFor(client -> client.screen instanceof StonecutterControlScreen screen
+            context.waitFor(client -> client.gui.screen() instanceof StonecutterControlScreen screen
                 && screen.getMenu().getSlot(0).getItem().is(Items.STONE)
                 && screen.getMenu().getSlot(0).getItem().getCount() == 3
                 && !screen.getMenu().continuous());
             context.clickScreenButton(">");
-            context.waitFor(client -> client.screen instanceof StonecutterControlScreen screen
+            context.waitFor(client -> client.gui.screen() instanceof StonecutterControlScreen screen
                 && screen.getMenu().getSlot(StonecutterControlMenu.PREVIEW).hasItem()
                 && screen.getMenu().getSlot(1).getItem().isEmpty());
             context.clickScreenButton("Mode: one cut per pulse");
-            context.waitFor(client -> client.screen instanceof StonecutterControlScreen screen
+            context.waitFor(client -> client.gui.screen() instanceof StonecutterControlScreen screen
                 && screen.getMenu().continuous());
             context.takeScreenshot(TestScreenshotOptions.of("hopperwright_controls").disableCounterPrefix());
             world.getServer().runCommand("setblock " + coordinates(cutter.south()) + " minecraft:redstone_block");
-            context.waitFor(client -> client.screen instanceof StonecutterControlScreen screen
+            context.waitFor(client -> client.gui.screen() instanceof StonecutterControlScreen screen
                 && screen.getMenu().getSlot(0).getItem().isEmpty()
                 && !screen.getMenu().getSlot(1).getItem().isEmpty());
             System.out.println("HOPPERWRIGHT_CLIENT_CONTROLS_PASSED");

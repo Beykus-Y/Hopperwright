@@ -45,7 +45,7 @@ public final class StonecutterControlMenu extends AbstractContainerMenu {
             @Override public boolean mayPickup(Player player) { return false; }
             @Override public boolean isFake() { return true; }
         });
-        addStandardInventorySlots(inventory, 8, 91);
+        addStandardInventorySlots(inventory, 8, 104);
         mode = addDataSlot(DataSlot.standalone());
         refreshControls();
     }

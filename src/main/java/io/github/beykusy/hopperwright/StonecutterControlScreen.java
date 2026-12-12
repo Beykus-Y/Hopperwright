@@ -13,8 +13,8 @@ public final class StonecutterControlScreen extends AbstractContainerScreen<Ston
     private Button mode;
 
     public StonecutterControlScreen(StonecutterControlMenu menu, Inventory inventory, Component title) {
-        super(menu, inventory, title, 176, 174);
-        inventoryLabelY = 80;
+        super(menu, inventory, title, 176, 187);
+        inventoryLabelY = 92;
     }
 
     @Override protected void init() {
@@ -69,6 +69,14 @@ public final class StonecutterControlScreen extends AbstractContainerScreen<Ston
         label(graphics, "screen.hopperwright.input", 34);
         label(graphics, "screen.hopperwright.recipe", 88);
         label(graphics, "screen.hopperwright.output", 142);
+        var preview = menu.getSlot(StonecutterControlMenu.PREVIEW).getItem();
+        Component description = preview.isEmpty()
+            ? Component.translatable("screen.hopperwright.pick_recipe")
+            : Component.translatable("screen.hopperwright.recipe_count", preview.getHoverName(), preview.getCount());
+        if (font.width(description) > 160) {
+            description = Component.literal(font.plainSubstrByWidth(description.getString(), 160 - font.width("…")) + "…");
+        }
+        graphics.text(font, description, 88 - font.width(description) / 2, 78, LABEL, false);
     }
 
     private void label(GuiGraphicsExtractor graphics, String key, int center) {

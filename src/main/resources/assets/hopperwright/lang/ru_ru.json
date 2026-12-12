@@ -14,5 +14,8 @@
   "screen.hopperwright.next": "Выбрать следующий подходящий рецепт",
   "screen.hopperwright.pulse": "Режим: рез на импульс",
   "screen.hopperwright.continuous": "Режим: рез при питании",
-  "screen.hopperwright.mode_hint": "Нажмите для смены режима. Не запитывайте выходную воронку."
+  "screen.hopperwright.mode_hint": "Нажмите для смены режима. Не запитывайте выходную воронку.",
+  "screen.hopperwright.pick_recipe": "Выберите рецепт стрелками",
+  "screen.hopperwright.recipe_count": "%s ×%s за рез",
+  "message.hopperwright.no_matching_input": "нет подходящего сырья"
 }

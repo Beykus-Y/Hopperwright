@@ -1,6 +1,6 @@
 # Hopperwright
 
-Hopperwright adds one small vanilla-style automation block to Minecraft Java: the Automatic Stonecutter. It runs any available stonecutting recipe on redstone pulses without replacing the vanilla station or requiring a power API.
+Hopperwright adds one small vanilla-style automation block to Minecraft Java: the Automatic Stonecutter. It runs any available stonecutting recipe on a pulse or under sustained power without replacing the vanilla station or requiring a power API.
 
 ## Install
 
@@ -12,7 +12,7 @@ Hopperwright adds one small vanilla-style automation block to Minecraft Java: th
 
 Craft a machine with a stonecutter in the center, one hopper on each side and one iron ingot above and below. Add the material by right-clicking the top face, or by a hopper from above or a horizontal face. Use a sorted input feed: an incompatible stack can block the single input slot without consuming anything. A hopper **below** can take only completed output.
 
-- Right-click with an empty hand to open the control panel. Put items in **Input**, take items from **Output**, and use the arrows around **Recipe** to choose a valid recipe. The middle item is only a preview, not a third inventory slot.
+- Right-click with an empty hand to open the control panel. Put items in **Input**, take items from **Output**, and use the arrows around **Recipe** to choose a valid recipe. The middle item is only a preview, not a third inventory slot. Its number is the output per cut. **Output** shows only what remains inside the machine, not items already collected by the hopper or chest.
 - **Pulse** is the default, including old worlds. One cut happens per rising edge; if input or output blocked it, a fresh edge is required. **Continuous** performs a cut every eight game ticks at most while powered, and resumes on inventory changes when room and valid inputs are available. No cut while unpowered or unloaded, and no catch-up on return. After changing a datapack, reselect the recipe if a stalled powered machine does not resume.
 - Sneak-right-click with an empty hand to cycle or, on the underside, recover the input. Right-click a side with an example output to select a matching recipe without using the sample. The machine grants no XP.
 
@@ -20,7 +20,7 @@ Craft a machine with a stonecutter in the center, one hopper on each side and on
 
 ## По-русски
 
-Hopperwright добавляет автоматический камнерез. Положите камнерез в центр верстака, поставьте по воронке слева и справа и по железному слитку сверху и снизу. Загрузите материал правым кликом по верхней стороне или воронкой сверху или сбоку. Воронка под блоком забирает только результат. Нажмите ПКМ пустой рукой, чтобы открыть экран. Вход слева, готовые предметы справа, стрелки вокруг предпросмотра выбирают рецепт. По умолчанию режим «рез на импульс». Кнопка переключает на постоянную работу при питании (не чаще одного реза за 8 игровых тиков). Переполненный выход не расходует вход; в непрерывном режиме обработка возобновится после освобождения места. Не подавайте сигнал на нижнюю воронку: ванильный редстоун блокирует её. Для сервера и клиентов нужны Fabric 26.4, Fabric API и мод. Опыт не начисляется.
+Hopperwright добавляет автоматический камнерез. Положите камнерез в центр верстака, поставьте по воронке слева и справа и по железному слитку сверху и снизу. Загрузите материал правым кликом по верхней стороне или воронкой сверху или сбоку. Воронка под блоком забирает только результат. Нажмите ПКМ пустой рукой, чтобы открыть экран. Вход слева, готовые предметы справа, стрелки вокруг предпросмотра выбирают рецепт. Под ним показано, сколько предметов получится за один рез. Число справа учитывает только предметы внутри камнереза, без тех, что ушли в воронку или сундук. По умолчанию режим «рез на импульс». Кнопка переключает на постоянную работу при питании (не чаще одного реза за 8 игровых тиков). Переполненный выход не расходует вход; в непрерывном режиме обработка возобновится после освобождения места. Не подавайте сигнал на нижнюю воронку: ванильный редстоун блокирует её. Для сервера и клиентов нужны Fabric 26.4, Fabric API и мод. Опыт не начисляется.
 
 ## Build and verify
 

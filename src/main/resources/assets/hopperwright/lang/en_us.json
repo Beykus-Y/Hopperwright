@@ -14,5 +14,8 @@
   "screen.hopperwright.next": "Select next valid recipe",
   "screen.hopperwright.pulse": "Mode: one cut per pulse",
   "screen.hopperwright.continuous": "Mode: continuous while powered",
-  "screen.hopperwright.mode_hint": "Click to switch modes. Keep the output hopper unpowered."
+  "screen.hopperwright.mode_hint": "Click to switch modes. Keep the output hopper unpowered.",
+  "screen.hopperwright.pick_recipe": "Use arrows to choose a recipe",
+  "screen.hopperwright.recipe_count": "%s ×%s per cut",
+  "message.hopperwright.no_matching_input": "no matching input"
 }

@@ -286,7 +286,11 @@ public final class AutomaticStonecutterEntity extends BlockEntity implements Wor
         Component recipe = selected == null ? Component.translatable("message.hopperwright.unconfigured")
             : world.getServer().getRecipeManager().byKey(selected)
                 .filter(holder -> holder.value() instanceof StonecutterRecipe)
-                .map(holder -> Component.literal(selected.identifier().toString()))
+                .map(holder -> {
+                    ItemStack preview = selectedPreview(world);
+                    return preview.isEmpty() ? Component.translatable("message.hopperwright.no_matching_input")
+                        : preview.getHoverName();
+                })
                 .orElse(Component.translatable("message.hopperwright.missing_recipe"));
         return Component.translatable("message.hopperwright.status", recipe, getItem(INPUT).getCount(), getItem(OUTPUT).getCount());
     }
