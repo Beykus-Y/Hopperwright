@@ -333,6 +333,106 @@ def verify_alpha_upgrade(cmd, work, log, current_mod, probe):
           flush=True)
 
 
+def verify_hopper_chain(server, label):
+    # All five containers lie in the same explicitly loaded chunk, without any
+    # injected inventory writes except the initial chest seed.
+    x, z = 16390, 16390
+    pos = lambda y: f"{x} {y} {z}"
+    source, upper, cutter, lower, sink = [pos(y) for y in (102, 101, 100, 99, 98)]
+    signal, lock = f"{x+1} 100 {z}", f"{x-1} 99 {z}"
+
+    def place(where, block):
+        server.command(f"setblock {where} {block}", r"Changed the block")
+    def expect_block(where, block, marker):
+        server.command(f"execute if block {where} {block} run say HOPPER_CHAIN_{marker}",
+                       rf"\[Server\] HOPPER_CHAIN_{marker}\b", 5)
+
+    def verify_state(stage, powered, enabled, wanted_stone, wanted_slabs):
+        expect_block(upper, "minecraft:hopper[facing=down,enabled=true]", "UPPER_ENABLED")
+        expect_block(lower, f"minecraft:hopper[facing=down,enabled={str(enabled).lower()}]",
+                     "LOWER_ENABLED" if enabled else "LOWER_LOCKED")
+        expect_block(cutter, f"{BLOCK}[powered={str(powered).lower()}]",
+                     "CUTTER_POWERED" if powered else "CUTTER_OFF")
+        stone, slabs = [], []
+        for where in (source, upper, cutter, lower, sink):
+            nbt = server.command(f"data get block {where}", r"following block data")
+            found = {"stone": 0, "stone_slab": 0}
+            for stack in re.findall(r"\{[^{}]*\}", nbt):
+                item = re.search(r'\bid:\s*"minecraft:(stone|stone_slab)"', stack)
+                if item:
+                    found[item.group(1)] += int(re.search(r"\bcount:\s*(\d+)", stack).group(1))
+            stone.append(found["stone"])
+            slabs.append(found["stone_slab"])
+        if stone != wanted_stone or slabs != wanted_slabs or sum(stone) * 2 + sum(slabs) != 8:
+            raise AssertionError(f"{label} {stage}: expected {wanted_stone} stone/{wanted_slabs} slabs,"
+                                 f" got {stone}/{slabs} across chest/hopper/cutter/hopper/chest")
+        print(f"HOPPER_CHAIN {label} {stage} lower_enabled={enabled} cutter_powered={powered}"
+              f" stone={stone} slabs={slabs}", flush=True)
+
+    place(sink, "minecraft:chest")
+    place(lower, "minecraft:hopper[facing=down]")
+    place(cutter, BLOCK)
+    place(upper, "minecraft:hopper[facing=down]")
+    place(source, "minecraft:chest")
+    server.command(f'item replace block {source} container.0 with minecraft:stone 4', r"Replaced 1 slot")
+    server.command(f'data merge block {cutter} {{selected_recipe:"{RECIPE}"}}', r"Modified block data")
+    server.sprint(120)
+    verify_state("loaded", False, True, [0, 0, 4, 0, 0], [0, 0, 0, 0, 0])
+
+    # The conductor beside the cutter is offset from both hoppers.
+    place(signal, "minecraft:redstone_block")
+    server.sprint(120)
+    verify_state("isolated_held", True, True, [0, 0, 3, 0, 0], [0, 0, 0, 0, 2])
+    place(signal, "minecraft:air")
+    server.sprint(30)
+    verify_state("isolated_released", False, True, [0, 0, 3, 0, 0], [0, 0, 0, 0, 2])
+
+    # Separately power the lower hopper exactly as ordinary vanilla redstone
+    # can do. Its block state, not assumptions about layout, must prove lock.
+    place(lock, "minecraft:redstone_block")
+    verify_state("lock_only", False, False, [0, 0, 3, 0, 0], [0, 0, 0, 0, 2])
+    place(signal, "minecraft:redstone_block")
+    server.sprint(120)
+    verify_state("locked_held", True, False, [0, 0, 2, 0, 0], [0, 0, 2, 0, 2])
+    place(lock, "minecraft:air")
+    server.sprint(120)
+    # With cutter still powered, removing only the hopper lock drains the saved
+    # output but must not fabricate another rising edge.
+    verify_state("unlock_while_held", True, True, [0, 0, 2, 0, 0], [0, 0, 0, 0, 4])
+    place(signal, "minecraft:air")
+    place(signal, "minecraft:redstone_block")
+    place(signal, "minecraft:air")
+    server.sprint(120)
+    verify_state("fresh_pulse_and_release", False, True, [0, 0, 1, 0, 0], [0, 0, 0, 0, 6])
+    print(f"HOPPERWRIGHT_HOPPER_CHAIN_PASSED {label}", flush=True)
+
+
+def verify_alpha_two_hopper_chain(cmd, work, log, current_mod):
+    rel_name = "hopperwright-0.1.0-alpha.2.jar"
+    rel_url = "https://github.com/Beykus-Y/Hopperwright/releases/download/v0.1.0-alpha.2/" + rel_name
+    expected = "9adfc8c1b3829f3327a8cc83461503eff60c9b1edf6ff0de1c127b0e1327a5ce"
+    jar = work / rel_name
+    subprocess.run(["curl", "-fsSL", "--retry", "2", "--max-time", "50", rel_url, "-o", str(jar)],
+                   check=True, timeout=160)
+    with jar.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            raise RuntimeError("Published alpha.2 release JAR did not match its pinned SHA-256")
+    mods = work / "mods"
+    (mods / current_mod.name).unlink()
+    shutil.copy2(jar, mods / rel_name)
+    with (work / "server.properties").open("a", encoding="utf-8") as props:
+        props.write("level-name=alpha2-hopper-chain\n")
+    release_cmd = [arg for arg in cmd if arg != "-Dhopperwright.lifecycleProbe=true"]
+
+    def scenario(server):
+        server.wait(r"\bhopperwright\s+0\.1\.0-alpha\.2\s*$", 135)
+        server.wait(r"Done \([\d.,]+s\)!", 135)
+        server.command("forceload add 16384 16384", r"Marked chunk")
+        server.wait_loaded()
+        verify_hopper_chain(server, "published-alpha.2")
+    run_server(release_cmd, work, log, scenario)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mod", type=Path)
@@ -375,7 +475,12 @@ def main():
                            check=True, timeout=100)
             cmd += ["-jar", "fabric-server.jar", "nogui"]
         with path.open("w", encoding="utf-8") as log:
-            run_server(cmd, work, log, lambda server: server.verify(args.measure_idle))
+            assert_release_chain = not (args.local_knot_classpath or args.measure_ticks or args.measure_idle)
+            def first_process(server):
+                server.verify(args.measure_idle)
+                if assert_release_chain:
+                    verify_hopper_chain(server, "candidate")
+            run_server(cmd, work, log, first_process)
             if not (work / "world" / "level.dat").is_file():
                 raise RuntimeError("first process did not leave a world save")
             log.write("\n--- Start a new dedicated JVM using the unchanged world save ---\n")
@@ -385,8 +490,9 @@ def main():
                 if args.measure_ticks:
                     server.measure_paced_ticks(args.benchmark_hoppers)
             run_server(cmd, work, log, second_process)
-            if not (args.local_knot_classpath or args.measure_ticks or args.measure_idle):
+            if assert_release_chain:
                 verify_alpha_upgrade(cmd, work, log, args.mod, args.probe)
+                verify_alpha_two_hopper_chain(cmd, work, log, args.mod)
     print("Physical unload/reload and dedicated process restart preserved inventory, selected recipe and latch.")
     print("Verified no phantom/catch-up cuts, no consumption at full output, and exactly one cut on each valid edge.")
 
