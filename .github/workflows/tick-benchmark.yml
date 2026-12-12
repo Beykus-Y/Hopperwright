@@ -6,6 +6,11 @@ on:
       - src/gametest/java/io/github/beykusy/hopperwright/ChunkLifecycleProbe.java
       - tools/dedicated-lifecycle.py
   workflow_dispatch:
+    inputs:
+      direct_mode:
+        description: Use the original 256-block no-hopper fixture
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -25,13 +30,17 @@ jobs:
           java -version
           ./gradlew --no-daemon jar lifecycleProbeJar
       - name: Compare normally paced tick processing (no thresholds)
+        env:
+          DIRECT_MODE: ${{ inputs.direct_mode }}
         run: |
           mod=$(find build/libs -maxdepth 1 -name 'hopperwright-*.jar' ! -name '*-sources.jar')
           probe=$(find build/test-probe -maxdepth 1 -name '*-lifecycle-probe.jar')
           fabric='fabric-api-0.169.3+26.4.jar'
           curl -fsSL --retry 2 "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.169.3+26.4/$fabric" -o "$RUNNER_TEMP/$fabric"
           set -o pipefail
-          python3 tools/dedicated-lifecycle.py "$mod" "$RUNNER_TEMP/$fabric" "$probe" --measure-ticks | tee build/paced-tick-summary.log
+          flags=(--measure-ticks)
+          if [[ "$DIRECT_MODE" != "true" ]]; then flags+=(--benchmark-hoppers); fi
+          python3 tools/dedicated-lifecycle.py "$mod" "$RUNNER_TEMP/$fabric" "$probe" "${flags[@]}" | tee build/paced-tick-summary.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

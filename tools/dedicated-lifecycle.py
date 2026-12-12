@@ -151,19 +151,65 @@ class Server:
         self.check_inventory(1, 64)
 
 
-    def measure_paced_ticks(self):
+
+    def prepare_hopper_grid(self, automatic):
+        self.command("fill 16384 119 16384 16399 121 16399 minecraft:air",
+                     r"(Successfully filled \d+ block\(s\)|No blocks were filled)")
+        self.command("setblock 16384 119 16384 minecraft:hopper[facing=down]", r"Changed the block")
+        fixture = BLOCK + f'{{selected_recipe:"{RECIPE}"}}' if automatic else "minecraft:stonecutter"
+        self.command(f"setblock 16384 120 16384 {fixture}", r"Changed the block")
+        source = 'minecraft:hopper[facing=down]{Items:[{Slot:0b,id:"minecraft:stone",count:32}]}'
+        self.command(f"setblock 16384 121 16384 {source}", r"Changed the block")
+        for axis in ("x", "z"):
+            for span in (2, 4, 8):
+                x = 16384 + span if axis == "x" else 16384
+                z = 16384 + span if axis == "z" else 16384
+                last_x = x - 1 if axis == "x" else 16399
+                last_z = z - 1 if axis == "z" else 16385
+                self.command(f"clone 16384 119 16384 {last_x} 121 {last_z} {x} 119 {z}",
+                             r"Successfully cloned")
+
+    def verify_hopper_transfer(self, automatic, pulses):
+        def count(pos, item):
+            nbt = self.command(f"data get block {pos}", r"following block data")
+            stacks = [part for part in re.findall(r"\{[^{}]*\}", nbt)
+                      if re.search(rf'\bid:\s*"minecraft:{item}"', part)]
+            return sum(int(re.search(r"\bcount:\s*(\d+)", stack).group(1)) for stack in stacks)
+        for x, z in ((16384, 16384), (16398, 16384), (16384, 16398), (16398, 16398)):
+            feed = count(f"{x} 121 {z}", "stone")
+            lower = count(f"{x} 119 {z}", "stone_slab")
+            if automatic:
+                buffered = count(f"{x} 120 {z}", "stone")
+                in_cutter = count(f"{x} 120 {z}", "stone_slab")
+                yield_total = lower + in_cutter
+                # Both hoppers must transfer; preserve material accounting at all four sentinels.
+                if (not 0 <= feed < 32 or lower <= 0 or yield_total % 2 or yield_total > 2 * pulses
+                        or feed + buffered + yield_total // 2 != 32):
+                    raise RuntimeError(f"hopper transfer/conservation failure: {x},{z}: "
+                                       f"source={feed} input={buffered} output={in_cutter} drained={lower}")
+                print(f"Hopper sentinels x={x} z={z} fed={32-feed} "
+                      f"cuts={yield_total//2} drained={lower} residual_output={in_cutter}", flush=True)
+            elif (feed, lower) != (32, 0):
+                raise RuntimeError(f"vanilla hopper fixture changed unexpectedly: {feed} stone, {lower} slabs")
+
+    def measure_paced_ticks(self, hoppers=False):
         floor = "16384 120 16384 16399 120 16399"
         signal = "16384 121 16384 16399 121 16399"
         control = "16384 122 16384"
         filled = r"(Successfully filled 256 block\(s\)|No blocks were filled)"
         # Same JVM, same chunks and signal generation, mirrored order reduces warm-up drift.
-        for trial, scenario in enumerate(("vanilla", "idle", "configured", "configured", "idle", "vanilla"), 1):
-            self.command(f"fill {floor} minecraft:air", filled)
-            self.command(f"fill {signal} minecraft:air", filled)
-            fixture = "minecraft:stonecutter" if scenario == "vanilla" else BLOCK
-            if scenario == "configured":
-                fixture += f'{{Items:[{{Slot:0b,id:"minecraft:stone",count:64}}],selected_recipe:"{RECIPE}"}}'
-            self.command(f"fill {floor} {fixture}", r"Successfully filled 256 block\(s\)")
+        order = ("vanilla", "configured", "configured", "vanilla") if hoppers else (
+            "vanilla", "idle", "configured", "configured", "idle", "vanilla")
+        for trial, scenario in enumerate(order, 1):
+            if hoppers:
+                self.prepare_hopper_grid(scenario == "configured")
+            else:
+                self.command(f"fill {floor} minecraft:air", filled)
+                self.command(f"fill {signal} minecraft:air", filled)
+                fixture = "minecraft:stonecutter" if scenario == "vanilla" else BLOCK
+                if scenario == "configured":
+                    fixture += f'{{Items:[{{Slot:0b,id:"minecraft:stone",count:64}}],selected_recipe:"{RECIPE}"}}'
+                self.command(f"fill {floor} {fixture}", r"Successfully filled 256 block\(s\)")
             self.command(f"setblock {control} minecraft:emerald_block", r"Changed the block")
             line = self.wait(r"HOPPERWRIGHT_TICK_BENCH ", 55)
             self.command(f"setblock {control} minecraft:air", r"Changed the block")
@@ -177,12 +223,14 @@ class Server:
                 raise RuntimeError("vanilla sample ring did not supply two full nonzero windows")
             if pulses != ceil(4 * span / 20) or pulses > 31:
                 raise RuntimeError("unexpected clock count or insufficient output capacity")
-            if scenario == "configured":
+            if hoppers:
+                self.verify_hopper_transfer(scenario == "configured", pulses)
+            elif scenario == "configured":
                 for pos in ("16384 120 16384", "16399 120 16384", "16384 120 16399", "16399 120 16399"):
                     self.check_inventory(64 - pulses, 2 * pulses, pos, require_power=False)
             ordered = sorted(left + right)
             percentiles = [ordered[ceil(q * len(ordered)) - 1] / 1e6 for q in (0.50, 0.95, 0.99)]
-            print(f"Paced tick benchmark trial={trial} scenario={scenario} blocks=256 "
+            print(f"Paced tick benchmark trial={trial} scenario={scenario} blocks={64 if hoppers else 256} hoppers={128 if hoppers else 0} "
                   f"samples={len(ordered)} warmup={2 * span} elapsed_ms={elapsed / 1e6:.3f} "
                   f"paced_tps={len(ordered) * 1e9 / elapsed:.3f} clock_pulses_total={pulses} "
                   f"min_ms={ordered[0] / 1e6:.3f} p50_ms={percentiles[0]:.3f} "
@@ -222,10 +270,13 @@ def main():
     parser.add_argument("probe", type=Path)
     parser.add_argument("--java", default="java")
     parser.add_argument("--measure-ticks", action="store_true", help="run non-gating normally paced tick sample comparison")
+    parser.add_argument("--benchmark-hoppers", action="store_true", help="compare two matched real hopper fixtures")
     parser.add_argument("--measure-idle", action="store_true", help="run an optional non-gating idle sprint comparison")
     parser.add_argument("--local-knot-classpath", help="use cached exact-version jars instead of launcher download")
     parser.add_argument("--local-minecraft-jar", help="cached Minecraft server jar, absolute path")
     args = parser.parse_args()
+    if args.benchmark_hoppers and not args.measure_ticks:
+        parser.error("--benchmark-hoppers requires --measure-ticks")
     if bool(args.local_knot_classpath) != bool(args.local_minecraft_jar):
         parser.error("Provide both local Java classpath and Minecraft server jar, or neither.")
     path = Path("build/dedicated-lifecycle.log").resolve()
@@ -244,6 +295,8 @@ def main():
         cmd = [args.java, "-Xmx2G", "-Dhopperwright.lifecycleProbe=true"]
         if args.measure_ticks:
             cmd += ["-Dhopperwright.tickBenchmark=true"]
+            if args.benchmark_hoppers:
+                cmd += ["-Dhopperwright.benchmarkHoppers=true"]
         if args.local_knot_classpath:
             cmd += ["-Dfabric.gameJarPath=" + args.local_minecraft_jar, "-cp", args.local_knot_classpath,
                     "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui"]
@@ -260,7 +313,7 @@ def main():
             def second_process(server):
                 server.verify_restart()
                 if args.measure_ticks:
-                    server.measure_paced_ticks()
+                    server.measure_paced_ticks(args.benchmark_hoppers)
             run_server(cmd, work, log, second_process)
     print("Physical unload/reload and dedicated process restart preserved inventory, selected recipe and latch.")
     print("Verified no phantom/catch-up cuts, no consumption at full output, and exactly one cut on each valid edge.")
