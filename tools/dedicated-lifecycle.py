@@ -1,5 +1,7 @@
 """Black-box packaged server acceptance for physical chunk lifecycle and saved-world restart."""
 import argparse
+import json
+from math import ceil
 from pathlib import Path
 import queue
 import re
@@ -67,18 +69,19 @@ class Server:
                     raise
         raise RuntimeError("forced chunk never reached entity-ticking state")
 
-    def check_inventory(self, input_count, output_count):
-        nbt = self.command(f"data get block {POS} Items", r"following block data")
+    def check_inventory(self, input_count, output_count, pos=POS, *, require_power=True):
+        nbt = self.command(f"data get block {pos} Items", r"following block data")
         for slot, item, count in [(0, "stone", input_count), (1, "stone_slab", output_count)]:
             stacks = [part for part in re.findall(r"\{[^{}]*\}", nbt)
                       if re.search(fr"\bSlot:\s*{slot}b?\b", part)]
             if (len(stacks) != 1 or not re.search(fr'\bid:\s*"minecraft:{item}"', stacks[0])
                 or not re.search(fr"\bcount:\s*{count}\b", stacks[0])):
                 raise AssertionError(nbt)
-        self.command(f"data get block {POS} selected_recipe", re.escape(RECIPE))
-        self.command(f"execute if block {POS} {BLOCK}[powered=true] run say HOPPERWRIGHT_POWERED",
-                     r"\[Server\] HOPPERWRIGHT_POWERED")
-        print(f"Verified recipe, powered state, and items: {input_count} stone / {output_count} slabs", flush=True)
+        self.command(f"data get block {pos} selected_recipe", re.escape(RECIPE))
+        if require_power:
+            self.command(f"execute if block {pos} {BLOCK}[powered=true] run say HOPPERWRIGHT_POWERED",
+                         r"\[Server\] HOPPERWRIGHT_POWERED")
+        print(f"Verified recipe, items and power if requested: {input_count} stone / {output_count} slabs", flush=True)
 
     def sprint(self, ticks):
         # The console result is the tick completion barrier, not timing guessed from a sleep.
@@ -147,6 +150,45 @@ class Server:
         self.command(f"setblock {SIGNAL} minecraft:redstone_block", r"Changed the block")
         self.check_inventory(1, 64)
 
+
+    def measure_paced_ticks(self):
+        floor = "16384 120 16384 16399 120 16399"
+        signal = "16384 121 16384 16399 121 16399"
+        control = "16384 122 16384"
+        filled = r"(Successfully filled 256 block\(s\)|No blocks were filled)"
+        # Same JVM, same chunks and signal generation, mirrored order reduces warm-up drift.
+        for trial, scenario in enumerate(("vanilla", "idle", "configured", "configured", "idle", "vanilla"), 1):
+            self.command(f"fill {floor} minecraft:air", filled)
+            self.command(f"fill {signal} minecraft:air", filled)
+            fixture = "minecraft:stonecutter" if scenario == "vanilla" else BLOCK
+            if scenario == "configured":
+                fixture += f'{{Items:[{{Slot:0b,id:"minecraft:stone",count:64}}],selected_recipe:"{RECIPE}"}}'
+            self.command(f"fill {floor} {fixture}", r"Successfully filled 256 block\(s\)")
+            self.command(f"setblock {control} minecraft:emerald_block", r"Changed the block")
+            line = self.wait(r"HOPPERWRIGHT_TICK_BENCH ", 55)
+            self.command(f"setblock {control} minecraft:air", r"Changed the block")
+            self.sprint(2)  # Ensure the disabled marker has reset the probe before the next scene.
+            match = re.search(r"HOPPERWRIGHT_TICK_BENCH (\d+) (\d+) (\d+) (\[[0-9, ]+\]) (\[[0-9, ]+\])$", line)
+            if not match:
+                raise RuntimeError(f"unrecognizable tick sample: {line}")
+            span, elapsed, pulses = map(int, match.groups()[:3])
+            left, right = [json.loads(part) for part in match.groups()[3:]]
+            if min(left + right) <= 0 or len(left) != span or len(right) != span or elapsed <= 0:
+                raise RuntimeError("vanilla sample ring did not supply two full nonzero windows")
+            if pulses != ceil(4 * span / 20) or pulses > 31:
+                raise RuntimeError("unexpected clock count or insufficient output capacity")
+            if scenario == "configured":
+                for pos in ("16384 120 16384", "16399 120 16384", "16384 120 16399", "16399 120 16399"):
+                    self.check_inventory(64 - pulses, 2 * pulses, pos, require_power=False)
+            ordered = sorted(left + right)
+            percentiles = [ordered[ceil(q * len(ordered)) - 1] / 1e6 for q in (0.50, 0.95, 0.99)]
+            print(f"Paced tick benchmark trial={trial} scenario={scenario} blocks=256 "
+                  f"samples={len(ordered)} warmup={2 * span} elapsed_ms={elapsed / 1e6:.3f} "
+                  f"paced_tps={len(ordered) * 1e9 / elapsed:.3f} clock_pulses_total={pulses} "
+                  f"min_ms={ordered[0] / 1e6:.3f} p50_ms={percentiles[0]:.3f} "
+                  f"p95_ms={percentiles[1]:.3f} p99_ms={percentiles[2]:.3f} "
+                  f"max_ms={ordered[-1] / 1e6:.3f}", flush=True)
+
     def stop(self):
         self.command("stop", r"Stopping server")
         if self.process.wait(timeout=45) != 0:
@@ -179,6 +221,7 @@ def main():
     parser.add_argument("fabric_api", type=Path)
     parser.add_argument("probe", type=Path)
     parser.add_argument("--java", default="java")
+    parser.add_argument("--measure-ticks", action="store_true", help="run non-gating normally paced tick sample comparison")
     parser.add_argument("--measure-idle", action="store_true", help="run an optional non-gating idle sprint comparison")
     parser.add_argument("--local-knot-classpath", help="use cached exact-version jars instead of launcher download")
     parser.add_argument("--local-minecraft-jar", help="cached Minecraft server jar, absolute path")
@@ -199,6 +242,8 @@ def main():
             "level-type=minecraft:flat\nview-distance=3\nsimulation-distance=3\n"
             "pause-when-empty-seconds=-1\nlevel-seed=172731\n", encoding="utf-8")
         cmd = [args.java, "-Xmx2G", "-Dhopperwright.lifecycleProbe=true"]
+        if args.measure_ticks:
+            cmd += ["-Dhopperwright.tickBenchmark=true"]
         if args.local_knot_classpath:
             cmd += ["-Dfabric.gameJarPath=" + args.local_minecraft_jar, "-cp", args.local_knot_classpath,
                     "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui"]
@@ -212,7 +257,11 @@ def main():
                 raise RuntimeError("first process did not leave a world save")
             log.write("\n--- Start a new dedicated JVM using the unchanged world save ---\n")
             log.flush()
-            run_server(cmd, work, log, Server.verify_restart)
+            def second_process(server):
+                server.verify_restart()
+                if args.measure_ticks:
+                    server.measure_paced_ticks()
+            run_server(cmd, work, log, second_process)
     print("Physical unload/reload and dedicated process restart preserved inventory, selected recipe and latch.")
     print("Verified no phantom/catch-up cuts, no consumption at full output, and exactly one cut on each valid edge.")
 
