@@ -1,4 +1,4 @@
-"""Black-box packaged server acceptance with a test-only chunk lifecycle observer."""
+"""Black-box packaged server acceptance for physical chunk lifecycle and saved-world restart."""
 import argparse
 from pathlib import Path
 import queue
@@ -117,9 +117,60 @@ class Server:
         self.check_inventory(1, 4)
         if measure_idle:
             self.measure_idle()
+        self.command("save-all flush", r"Saved the game")
+
+    def verify_restart(self):
+        self.wait(r"Done \([\d.,]+s\)!", 135)
+        # The existing forceload ticket is part of the same world save; do not rebuild the fixture.
+        self.wait_loaded()
+        self.sprint(10)
+        self.check_inventory(1, 4)
+
+        # Leave room for one more cut while powered. Neither restart nor refilling may create an edge.
+        self.command(f"item replace block {POS} container.0 with minecraft:stone 3", r"Replaced 1 slot")
+        self.command(f"item replace block {POS} container.1 with minecraft:stone_slab 62", r"Replaced 1 slot")
+        self.sprint(10)
+        self.check_inventory(3, 62)
+        self.command(f"setblock {SIGNAL} minecraft:air", r"Changed the block")
+        self.command(f"setblock {SIGNAL} minecraft:redstone_block", r"Changed the block")
+        self.check_inventory(2, 64)
+
+        # A fresh edge at capacity uses no input; clearing space while powered must not replay it.
+        self.command(f"setblock {SIGNAL} minecraft:air", r"Changed the block")
+        self.command(f"setblock {SIGNAL} minecraft:redstone_block", r"Changed the block")
+        self.sprint(10)
+        self.check_inventory(2, 64)
+        self.command(f"item replace block {POS} container.1 with minecraft:stone_slab 62", r"Replaced 1 slot")
+        self.sprint(10)
+        self.check_inventory(2, 62)
+        self.command(f"setblock {SIGNAL} minecraft:air", r"Changed the block")
+        self.command(f"setblock {SIGNAL} minecraft:redstone_block", r"Changed the block")
+        self.check_inventory(1, 64)
+
+    def stop(self):
         self.command("stop", r"Stopping server")
         if self.process.wait(timeout=45) != 0:
             raise RuntimeError("dedicated server failed to stop cleanly")
+
+
+def run_server(cmd, work, log, scenario):
+    with subprocess.Popen(
+        cmd, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        encoding="utf-8", errors="replace", text=True
+    ) as process:
+        server = Server(process, log)
+        try:
+            scenario(server)
+            server.stop()
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            server.thread.join(timeout=3)
 
 
 def main():
@@ -155,23 +206,15 @@ def main():
             subprocess.run(["curl", "-fsSL", "--retry", "2", URL, "-o", str(work / "fabric-server.jar")],
                            check=True, timeout=100)
             cmd += ["-jar", "fabric-server.jar", "nogui"]
-        with path.open("w", encoding="utf-8") as log, subprocess.Popen(
-            cmd, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            encoding="utf-8", errors="replace", text=True
-        ) as process:
-            server = Server(process, log)
-            try:
-                server.verify(args.measure_idle)
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=20)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait()
-                server.thread.join(timeout=3)
-    print("Physical unload/reload preserved inventory, selected recipe and latch; no extra cut; next edge cut once.")
+        with path.open("w", encoding="utf-8") as log:
+            run_server(cmd, work, log, lambda server: server.verify(args.measure_idle))
+            if not (work / "world" / "level.dat").is_file():
+                raise RuntimeError("first process did not leave a world save")
+            log.write("\n--- Start a new dedicated JVM using the unchanged world save ---\n")
+            log.flush()
+            run_server(cmd, work, log, Server.verify_restart)
+    print("Physical unload/reload and dedicated process restart preserved inventory, selected recipe and latch.")
+    print("Verified no phantom/catch-up cuts, no consumption at full output, and exactly one cut on each valid edge.")
 
 
 if __name__ == "__main__":
