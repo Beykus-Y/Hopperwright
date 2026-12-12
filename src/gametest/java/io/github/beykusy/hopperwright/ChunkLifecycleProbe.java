@@ -35,6 +35,9 @@ public final class ChunkLifecycleProbe implements DedicatedServerModInitializer 
     private static final BlockPos CONTROL = new BlockPos(16384, 122, 16384);
     private final BlockPos[] clock = java.util.stream.IntStream.range(0, 256)
         .mapToObj(i -> new BlockPos(16384 + i / 16, 121, 16384 + i % 16)).toArray(BlockPos[]::new);
+    private final BlockPos[] hopperClock = java.util.stream.IntStream.range(0, 64)
+        .mapToObj(i -> new BlockPos(16385 + 2 * (i / 8), 120, 16384 + 2 * (i % 8))).toArray(BlockPos[]::new);
+    private final boolean withHoppers = Boolean.getBoolean("hopperwright.benchmarkHoppers");
     private int benchmarkTicks;
     private int pulses;
     private long sampleStart;
@@ -63,6 +66,6 @@ public final class ChunkLifecycleProbe implements DedicatedServerModInitializer 
         if (tick >= 4 * span || (tick % 20 != 0 && tick % 20 != 10)) return;
         var state = tick % 20 == 0 ? Blocks.REDSTONE_BLOCK.defaultBlockState() : Blocks.AIR.defaultBlockState();
         if (tick % 20 == 0) pulses++;
-        for (var pos : clock) world.setBlockAndUpdate(pos, state);
+        for (var pos : withHoppers ? hopperClock : clock) world.setBlockAndUpdate(pos, state);
     }
 }
